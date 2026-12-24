@@ -371,17 +371,14 @@ AppShell
 - `npm run build`（TypeScript + Vite）在 v5.1 样式与 `ringSlots` 修复后通过（1649 modules；`HiveEditor--xT62xIc.js` 44.60 kB / gzip 13.23）。QA：`.venv/bin/python .tmp/v5_1_final_check.py` → `.tmp/v5_1_final_check.json`；多圈：`.venv/bin/python .tmp/verify_ring.py` → `.tmp/ring_after.json`。两组均 0 console / page error。
 - **Agent dossier 恢复 / 矩形光圈修复（1440×1000 dark+light）**：依次 hover 4 个 node，均得到 `active 1`、除 active 外 3 个 frame `opacity:.4 / blur(1.4px) saturate(.72) / scale(.985)`；每个 node 都 `dossierCount=1`、`dossierInView=true`、离开后 `afterLeaveDossier=0`。键盘 focus Jordan Lee 得到 dossier 1，blur 后 0。`btnBackdrop=none`；玻璃滤镜在 `.hive-agent-node:hover::before` 上是 `blur(18px) saturate(1.35)`。dossier 在深 / 浅主题下都按同一深蓝玻璃显示，右侧优先 / 空间不足换左，portal 到 body。Escape、scroll（capture）、resize、选择节点关闭；`pointer: coarse` 不显示，均有实现。
 - **7+ 节点蜂巢几何（1440×1000 dark）**：从 3 成员 hive（4 node）逐次 Add member 到 26 node。4–7 个 node 保持既定对称 slot；8–26 个 node 全部走同一尖顶六边形点阵（second ring 12 格、third ring 18 格…），**每一组的最小中心距 / 节点宽 = .885–.877（4–26 nodes）**，`badPairs` 全为 0。10 node：全部 127.7×110.4、最小中心距 112.2px（.878w）；19 node：102.2×88.2、最小 89.7px（.878w）；25 node：72.9×63.9、最小 63.9px（.877w）。修复前同一检查 10 node 最小中心距约 0.74×宽，有重叠。没有连线、Handle 或第二套轨道。
-- **Screenshots（v5.1 current）**：
-  - [`docs/screenshots/mission-control-hive-hover-dark.png`](screenshots/mission-control-hive-hover-dark.png)
-  - [`docs/screenshots/mission-control-hive-hover-light.png`](screenshots/mission-control-hive-hover-light.png)
+- **Screenshots（v5.1 新增 / 变更）**：新增多圈截图
   - [`docs/screenshots/mission-control-hive-canvas-10-dark.png`](screenshots/mission-control-hive-canvas-10-dark.png)
   - [`docs/screenshots/mission-control-hive-canvas-19-dark.png`](screenshots/mission-control-hive-canvas-19-dark.png)
-  - `mission-control-hive-canvas-{dark,light}.png`、`...-canvas-4-{dark,light}.png`、`...-canvas-add-{dark,light}.png`、`...-canvas-390-dark.png` 已按 v5.1 重拍（同步 dossier hint 文案与当前布局；390 全页高 1538）。
-  其余 Dashboard 图片沿用 §10.3 列表；hover dark / light 已由 v5.1 同名覆盖。
+  其余截图见 §10.3 列表；hover dark / light 已由 v5.1 同名覆盖（同一路径，不重复列表）。
 
 ### 10.5 v2 基线（历史记录）
 
-- 早先的 Blueprint Console 配色阶段：`npm run build` 通过；Playwright 真 390×844 覆盖 9 个路由 × dark/light，均无水平溢出、0 console / page error；1440px desktop 同样 0 overflow。旧截图见 `blueprint-console-dashboard-*.png`、`blueprint-console-evaluations-*.png`。v3 只重验了 Dashboard / Hives / HiveEditor snapshot，不把旧的全站结果冒充为 v3 重跑。
+- 早先的 Blueprint Console 配色阶段：`npm run build` 通过；Playwright 真 390×844 覆盖 9 个路由 × dark/light，均无水平溢出、0 console / page error；1440px desktop 同样 0 overflow。对应的旧截图已清理，不再纳入当前截图集。v3 只重验了 Dashboard / Hives / HiveEditor snapshot，不把旧的全站结果冒充为 v3 重跑。
 
 ### 10.6 v5.2 · Skill Studio（2026-12-24）
 
@@ -485,4 +482,4 @@ AppShell
 
 1. **补齐未接管的原生按钮样式**：`.more-toggle` 原先没有 CSS，在 Chrome 下呈系统灰底、2px outset 的默认按钮。现在两类 modal 共用同一条全宽虚线 disclosure 行：左侧 chevron + 12px 文案、`--field` 半透明底、9px 圆角；hover / `aria-expanded=true` 时边框转实线、背景为 `primary-softer`、文字提亮，chevron 旋转 180°。保留原有 `More options — title and input JSON` 文案与展开内容。
 2. **展开层级**：`.more-toggle + .form-grid { margin-top: 10px }`，Run title / Input JSON 继续走双列 `form-grid`（窄屏单列）。`RunLauncher` 补上 `aria-controls="launcher-more-options"` 对应的 `id`，供辅助技术关联。
-3. **验证 / 证据**：`npm run build` 通过；dark / light 两种主题下 1440 无横向溢出、body 无内部溢出、0 console/page error；截图 `docs/screenshots/quick-launch-more-options-1440-{dark,light}.png`。[TestRunDialog](../frontend/src/components/TestRunDialog.tsx) 的同一 `.more-toggle` 控件一并获得样式。
+3. **验证 / 证据**：`npm run build` 通过；dark / light 两种主题下 1440 无横向溢出、body 无内部溢出、0 console/page error；截图 [dark](screenshots/quick-launch-more-options-1440-dark.png) / [light](screenshots/quick-launch-more-options-1440-light.png)。[TestRunDialog](../frontend/src/components/TestRunDialog.tsx) 的同一 `.more-toggle` 控件一并获得样式。

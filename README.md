@@ -21,19 +21,11 @@ Nexus 是一个本地优先的 AI 虚拟团队平台：把 **Agent、Skill、Too
 
 ![HIVE 蜂巢画布 — 悬停 Agent 档案](docs/screenshots/mission-control-hive-hover-dark.png)
 
-更多当前界面截图：[Dashboard 浅色](docs/screenshots/mission-control-dashboard-light.png)、[HIVE 蜂巢画布（4 成员）](docs/screenshots/mission-control-hive-canvas-4-dark.png)、[HIVE 蜂巢画布（10 成员）](docs/screenshots/mission-control-hive-canvas-10-dark.png)、[HIVE 蜂巢画布（19 成员）](docs/screenshots/mission-control-hive-canvas-19-dark.png)、[添加成员](docs/screenshots/mission-control-hive-canvas-add-dark.png)、[移动端 Dashboard](docs/screenshots/mission-control-dashboard-390-dark.png)、[移动端 HIVE 画布](docs/screenshots/mission-control-hive-canvas-390-dark.png)。部署拓扑见 [nexus-deployment.svg](docs/diagrams/nexus-deployment.svg)。
-
 ![Skill Studio — Files](docs/screenshots/skill-studio-files-1440-dark.png)
-
-Skill Studio 的更多画面：[Basics](docs/screenshots/skill-studio-basics-1440-dark.png)、[Execution](docs/screenshots/skill-studio-execution-1440-dark.png)、[Try it](docs/screenshots/skill-studio-test-1440-dark.png)。
-
-![Skill Studio — XLSX preview](docs/screenshots/skill-file-preview-xlsx-1440-dark.png)
-
-Skill Studio 的文件预览：[Markdown](docs/screenshots/skill-file-preview-markdown-1440-dark.png)、[Python](docs/screenshots/skill-file-preview-python-1440-dark.png)、[CSV](docs/screenshots/skill-file-preview-csv-1440-dark.png)、[JSON](docs/screenshots/skill-file-preview-json-1440-dark.png)、[浅色 Markdown](docs/screenshots/skill-file-preview-markdown-1440-light.png)、[390px JSON](docs/screenshots/skill-file-preview-json-390-dark.png)、[无效 JSON 回退](docs/screenshots/skill-file-preview-invalid-json-1440-light.png)。
 
 ![Tools editor — searchable Builtin handler picker](docs/screenshots/tools-editor-handler-picker-1440-dark.png)
 
-Tools editor 按实现方式显示专用配置：[Builtin handler](docs/screenshots/tools-editor-builtin-1440-dark.png)、[HTTP request](docs/screenshots/tools-editor-http-1440-dark.png)、[Python](docs/screenshots/tools-editor-python-1440-dark.png)、[MCP](docs/screenshots/tools-editor-mcp-1440-dark.png)；[390px 移动端](docs/screenshots/tools-editor-handler-picker-390-dark.png)，以及[对齐后的 skills 卡片](docs/screenshots/library-skills-aligned-1440-dark.png)。
+完整界面与验收截图见 [UI 设计系统](docs/UI_DESIGN_SYSTEM.md)；Skills 文件预览与示例见 [Skills](docs/SKILLS.md)。部署拓扑见 [nexus-deployment.svg](docs/diagrams/nexus-deployment.svg)。
 
 ## 快速开始
 

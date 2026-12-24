@@ -246,8 +246,7 @@ Container smoke evidence:
 - Archify gates (validate/deliver/check/browser-check/visual-check) passed and
   exported `docs/diagrams/nexus-deployment.svg`. Final browser regression:
   `.tmp/phase2g-browser-report.json` (17 desktop + 17 mobile route checks,
-  0 problems); screenshots `docs/screenshots/phase2g-final-dashboard.png` and
-  `docs/screenshots/phase2g-final-evaluations.png`.
+  0 problems).
 
 The same evidence is recorded in [Phase 2 roadmap](PHASE2_ROADMAP.md) and
 [BACKLOG](../BACKLOG.md).

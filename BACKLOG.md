@@ -121,8 +121,6 @@ evidence produced in this delivery. Final verification is dated 2026-12-23.
 - [x] **A13 Design system** — intentional dark/light tokens, bundled fonts,
   consistent Lucide avatars, motion with reduced-motion support.
   Evidence: `frontend/src/styles/`, `docs/UI_DESIGN_SYSTEM.md`,
-  `docs/screenshots/blueprint-console-*.png`;
-  Mission Control / Hive Honeycomb (2026-12-24): `docs/screenshots/mission-control-*.png`,
   `docs/mockups/dashboard-proposed.html`, `frontend/src/components/HiveComb.tsx`.
 
 ## P5 — Verification and delivery
@@ -148,10 +146,6 @@ evidence produced in this delivery. Final verification is dated 2026-12-23.
   reached `COMPLETED` (32 steps, 117 events, 10 artifacts); both results
   rendered as Markdown after refresh (raw JSON remains available under a
   collapsed “Structured result”). Run survives `GET /runs/{id}` and reload.
-  Screenshots: `docs/screenshots/dashboard-desktop.png`,
-  `run-workflow-desktop.png`, `run-hive-desktop.png`,
-  `workflow-editor-desktop.png`, `dashboard-mobile.png`,
-  `run-workflow-mobile.png`.
 - [x] **V4 Documentation finish** — root README, setup/run/test commands,
   limitations, env example; link docs. Evidence: `README.md` + `docs/`.
 - [x] **V5 Known limitations** — in-memory runtime state, process-lifetime
@@ -236,9 +230,6 @@ the gate's automated verification passes.
   deterministic ranking/review). `test_phase2f.py` (6) + `test_phase2f_hive.py`
   (4) pass; full suite `82 passed, 3 skipped`, ruff clean, frontend build clean;
   browser evaluation 5/5 tasks, 100%, avg 457 ms, $0.001608, 0 console errors.
-  Screenshots: `evaluations-page.png`, `evaluations-result.png`,
-  `evaluations-history.png`, `agent-reliability-detail.png`,
-  `agent-reliability-edit.png`, `hive-topology-options.png`.
 - 2026-12-24 2G accepted: multi-stage `Dockerfile` (`node:22-alpine` build →
   `python:3.13-slim` runtime), `docker/entrypoint.sh`, base Compose
   (API + worker, filesystem + SQLite queue) and PostgreSQL/Redis overlays;
@@ -248,8 +239,7 @@ the gate's automated verification passes.
   Runs completed by the separate worker, and persistence across API/worker
   restart. `test_deployment.py` (3) passes; final gates `86 passed, 3 skipped`,
   live `test_queue.py` `8 passed`, ruff/validate/frontend build clean. Browser
-  regression: 17 desktop + 17 mobile routes, 0 problems; final screenshots
-  `phase2g-final-dashboard.png`, `phase2g-final-evaluations.png`.
+  regression: 17 desktop + 17 mobile routes, 0 problems.
 
 ## Known deviations / follow-ups
 
