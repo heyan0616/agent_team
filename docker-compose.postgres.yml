@@ -1,0 +1,41 @@
+# Optional shared durable storage: PostgreSQL definitions, runs, events and queue.
+# Usage: docker compose -f docker-compose.yml -f docker-compose.postgres.yml up -d --build
+x-postgres-environment: &postgres-environment
+  AVT_POSTGRES_ENABLED: "true"
+  AVT_DEFINITIONS_BACKEND: postgres
+  AVT_RUNTIME_EVENTS_BACKEND: postgres
+  AVT_QUEUE_BACKEND: postgres
+  DATABASE_URL: "postgresql://${POSTGRES_USER:-nexus}:${POSTGRES_PASSWORD:-change-me-nexus}@postgres:5432/${POSTGRES_DB:-nexus}"
+
+services:
+  api:
+    environment: *postgres-environment
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  worker:
+    environment: *postgres-environment
+    depends_on:
+      api:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: "${POSTGRES_DB:-nexus}"
+      POSTGRES_USER: "${POSTGRES_USER:-nexus}"
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:-change-me-nexus}"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER:-nexus} -d $${POSTGRES_DB:-nexus}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+volumes:
+  pgdata:

@@ -1,0 +1,36 @@
+# Each responsibility has its own repository/store object. The default mounts
+# the local filesystem adapters below; the memory adapters remain in
+# `app/repositories/memory.py` for isolated tests. Phase 2E can switch
+# definitions and runtime events to PostgreSQL independently of the filesystem.
+storage:
+  definitions:
+    backend: "filesystem"
+    root: "./workspace"
+  conversations:
+    backend: "filesystem"
+    root: "./workspace/conversations"
+  runtime_events:
+    backend: "filesystem"
+    root: "./workspace/runs"
+  checkpoints:
+    # LangGraph checkpoint store. SQLite makes interrupted workflow runs
+    # resumable after a process restart. Set backend to "memory" for ephemeral
+    # test runs (recovery then fails active runs explicitly).
+    backend: "sqlite"
+    path: "./checkpoints/langgraph.sqlite"
+  artifacts:
+    backend: "filesystem"
+    root: "./workspace/artifacts"
+  schedules:
+    backend: "filesystem"
+  runtime_state:
+    root: "./workspace/runtime"
+
+# Optional shared store. `enabled: true` switches both definitions and runtime
+# events to PostgreSQL (and also permits the PostgreSQL queue backend). Each
+# storage.*.backend can also select postgres individually. Migrations under
+# migrations/postgres/ are applied idempotently on startup. See docs/SCALE_OUT.md.
+postgres:
+  enabled: false
+  connection_env: "DATABASE_URL"
+  schema_path: "./migrations/postgres/001_initial_schema.sql"

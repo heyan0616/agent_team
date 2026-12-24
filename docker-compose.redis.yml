@@ -1,0 +1,36 @@
+# Optional Redis-backed distributed queue; combine with the PostgreSQL overlay
+# for shared storage or use alone on top of the local workspace volume.
+# Usage: docker compose -f docker-compose.yml -f docker-compose.redis.yml up -d --build
+x-redis-queue-environment: &redis-queue-environment
+  AVT_QUEUE_BACKEND: redis
+  AVT_REDIS_URL: "redis://redis:6379/0"
+
+services:
+  api:
+    environment: *redis-queue-environment
+    depends_on:
+      redis:
+        condition: service_healthy
+
+  worker:
+    environment: *redis-queue-environment
+    depends_on:
+      api:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes", "--save", "60", "1000"]
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  redisdata:

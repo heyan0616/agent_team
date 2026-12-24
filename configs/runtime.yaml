@@ -1,0 +1,42 @@
+runtime:
+  # Workflow scheduler: "langgraph" (durable checkpoints, resumable) or
+  # "legacy" (platform-native DAG loop fallback).
+  workflow_runtime: langgraph
+  max_concurrent_runs: 3
+  max_parallel_nodes: 3
+  max_steps_per_run: 80
+  default_step_timeout_seconds: 600
+  default_run_timeout_seconds: 1800
+  # Per-task cap for benchmark task Runs (GET/POST /evaluations).
+  evaluation_timeout_seconds: 120
+  max_model_calls_per_run: 100
+  max_retries: 2
+  # Small visible delay between demo events. Set to 0 in tests.
+  demo_pacing_ms: 150
+  # Maximum bytes of a tool/text payload kept in an event. Large output goes
+  # to an artifact reference instead.
+  max_inline_payload_chars: 8000
+  telemetry:
+    capture_hidden_reasoning: false
+    redact_secrets: true
+  queue:
+    # Durable execution queue. Disabled by default: the in-process scheduler
+    # keeps Phase 1 local mode unchanged. When enabled, runs are persisted as
+    # jobs and executed by an embedded worker and/or `nexus worker`.
+    enabled: false
+    backend: "sqlite"          # sqlite | postgres | redis
+    path: "./queue/jobs.sqlite3"
+    redis_url: ""
+    redis_prefix: "nexus:queue"
+    max_attempts: 3
+    lease_seconds: 30
+    heartbeat_seconds: 10
+    poll_interval_ms: 50
+    retry_delay_seconds: 1
+    worker_concurrency: 3
+    # 0 = no cross-worker limit (enforced per worker by worker_concurrency).
+    # Set > 0 for a distributed claim limit (Postgres advisory lock / Redis).
+    max_concurrent_jobs: 0
+    # Set false when running a dedicated `nexus worker` process.
+    embedded_worker: true
+    drain_timeout_seconds: 30

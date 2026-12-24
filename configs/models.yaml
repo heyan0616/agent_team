@@ -1,0 +1,58 @@
+# Model credentials never live here. Reference an environment variable by name.
+# The studio_demo provider is a deterministic local engine so every demo and
+# test works offline. It is always labelled as a demo engine in the UI.
+providers:
+  studio:
+    type: "studio_demo"
+    label: "Studio Demo Engine"
+    description: "Deterministic local engine for offline demos and automated tests."
+    timeout_seconds: 60
+  openai:
+    type: "openai_compatible"
+    label: "OpenAI Compatible"
+    description: "Any /chat/completions compatible endpoint."
+    base_url: "${LLM_BASE_URL:-https://api.openai.com/v1}"
+    api_key_env: "LLM_API_KEY"
+    timeout_seconds: 120
+    max_retries: 2
+
+models:
+  default_reasoning:
+    label: "Reasoning"
+    provider: "studio"
+    model: "nexus-reasoner-1"
+    capabilities:
+      tool_calling: true
+      structured_output: true
+    parameters:
+      temperature: 0.2
+      max_tokens: 2400
+    pricing:
+      input_per_1k_usd: 0.0005
+      output_per_1k_usd: 0.0015
+  fast_worker:
+    label: "Fast worker"
+    provider: "studio"
+    model: "nexus-swift-1"
+    capabilities:
+      tool_calling: true
+      structured_output: true
+    parameters:
+      temperature: 0.1
+      max_tokens: 1600
+    pricing:
+      input_per_1k_usd: 0.00015
+      output_per_1k_usd: 0.0006
+  research_quality:
+    label: "Research quality"
+    provider: "studio"
+    model: "nexus-research-1"
+    capabilities:
+      tool_calling: true
+      structured_output: true
+    parameters:
+      temperature: 0.3
+      max_tokens: 3200
+    pricing:
+      input_per_1k_usd: 0.001
+      output_per_1k_usd: 0.003

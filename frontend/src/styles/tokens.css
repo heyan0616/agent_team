@@ -1,0 +1,182 @@
+/* =========================================================================
+   Nexus — Blueprint Console design tokens
+   A cool technical workspace: steel-blue hairlines, a cobalt signal and
+   pure white paper. No neon, no warm beige, no decorative gradients, glass,
+   or glowing shadows.
+   ========================================================================= */
+
+:root {
+  --font-sans: 'Fira Sans', 'Avenir Next', 'Segoe UI', system-ui, -apple-system, sans-serif;
+  --font-mono: 'Fira Code', 'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace;
+
+  --sidebar-w: 240px;
+  --sidebar-w-collapsed: 76px;
+  --topbar-h: 56px;
+
+  --radius-xs: 5px;
+  --radius-sm: 7px;
+  --radius: 9px;
+  --radius-lg: 12px;
+  --radius-pill: 999px;
+
+  --ease: cubic-bezier(0.22, 0.68, 0.32, 1);
+  --dur: 160ms;
+
+  /* Type scale — six sizes for content. Use the scale instead of raw px. */
+  --type-display: 40px;
+  --type-metric: 28px;
+  --type-title: 14px;
+  --type-body: 13px;
+  --type-meta: 11.5px;
+  --type-eyebrow: 11px;
+
+  /* Layout spacing — three steps for sections, grids and panels. */
+  --space-tight: 8px;
+  --space-base: 12px;
+  --space-loose: 24px;
+}
+
+/* ------------------------------------------------------------ dark (default) */
+:root,
+html[data-theme='dark'] {
+  color-scheme: dark;
+
+  --bg: #0a0f16;
+  --bg-2: #0d141e;
+  --bg-deep: #0b111a;
+  --panel: #0f1620;
+  --panel-solid: #101824;
+  --panel-2: #151e2c;
+  --panel-3: #1b2738;
+  --field: #0b121c;
+
+  --border: #243244;
+  --border-strong: #3a4f69;
+  --border-soft: #172130;
+
+  --text: #e8eef7;
+  --text-soft: #b9c7da;
+  --muted: #8193aa;
+  --faint: #5f7189;
+
+  --primary: #6da9ff;
+  --primary-strong: #a5c7ff;
+  --primary-hover: #8ab9ff;
+  --primary-soft: rgba(109, 169, 255, 0.14);
+  --primary-softer: rgba(109, 169, 255, 0.07);
+  --primary-ink: #06101c;
+  --primary-rgb: 109, 169, 255;
+
+  --accent: #5ad3c7;
+  --accent-strong: #8be8de;
+  --accent-soft: rgba(90, 211, 199, 0.12);
+  --accent-rgb: 90, 211, 199;
+
+  --info: #6cb6ff;
+  --info-soft: rgba(108, 182, 255, 0.12);
+  --success: #5fcf9a;
+  --success-soft: rgba(95, 207, 154, 0.12);
+  --warning: #d9ab62;
+  --warning-soft: rgba(217, 171, 98, 0.12);
+  --danger: #ff8585;
+  --danger-soft: rgba(255, 133, 133, 0.12);
+  --cyan: #62d5de;
+  --cyan-soft: rgba(98, 213, 222, 0.1);
+  --line-rgb: 185, 205, 235;
+
+  --shadow-sm: none;
+  --shadow: none;
+  --shadow-glow: none;
+  --ring: none;
+
+  --hero-grad: none;
+  --card-sheen: none;
+  --topbar-bg: #0b121c;
+  --sidebar-bg: #0b121c;
+  --modal-bg: #101a27;
+  --backdrop: rgba(2, 6, 12, 0.72);
+  --code-bg: #0a111a;
+  --topology-grid: rgba(109, 169, 255, 0.07);
+}
+
+/* --------------------------------------------------------------------- light */
+html[data-theme='light'] {
+  color-scheme: light;
+
+  --bg: #ffffff;
+  --bg-2: #f5f7fa;
+  --bg-deep: #ffffff;
+  --panel: #ffffff;
+  --panel-solid: #ffffff;
+  --panel-2: #f5f8fc;
+  --panel-3: #eaeff6;
+  --field: #ffffff;
+
+  --border: #ccd6e2;
+  --border-strong: #8fa1b8;
+  --border-soft: #e3e9f0;
+
+  --text: #0f1b2d;
+  --text-soft: #33465d;
+  --muted: #5c6f87;
+  --faint: #7f8fa4;
+
+  --primary: #1d4ed8;
+  --primary-strong: #1e40af;
+  --primary-hover: #1e40af;
+  --primary-soft: rgba(29, 78, 216, 0.08);
+  --primary-softer: rgba(29, 78, 216, 0.04);
+  --primary-ink: #ffffff;
+  --primary-rgb: 29, 78, 216;
+
+  --accent: #0f766e;
+  --accent-strong: #115e59;
+  --accent-soft: rgba(15, 118, 110, 0.08);
+  --accent-rgb: 15, 118, 110;
+
+  --info: #0369a1;
+  --info-soft: rgba(3, 105, 161, 0.08);
+  --success: #15803d;
+  --success-soft: rgba(21, 128, 61, 0.08);
+  --warning: #92400e;
+  --warning-soft: rgba(146, 64, 14, 0.09);
+  --danger: #b91c1c;
+  --danger-soft: rgba(185, 28, 28, 0.08);
+  --cyan: #0e7490;
+  --cyan-soft: rgba(14, 116, 144, 0.08);
+  --line-rgb: 61, 77, 99;
+
+  --shadow-sm: none;
+  --shadow: none;
+  --shadow-glow: none;
+  --ring: none;
+
+  --hero-grad: none;
+  --card-sheen: none;
+  --topbar-bg: #ffffff;
+  --sidebar-bg: #ffffff;
+  --modal-bg: #ffffff;
+  --backdrop: rgba(15, 23, 42, 0.32);
+  --code-bg: #f5f7fa;
+  --topology-grid: rgba(29, 78, 216, 0.06);
+}
+
+/* ---------------------------------------------------------------- reduction */
+html[data-reduce-motion='true'] *,
+html[data-reduce-motion='true'] *::before,
+html[data-reduce-motion='true'] *::after {
+  animation-duration: 0.001ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.001ms !important;
+  scroll-behavior: auto !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+  }
+}

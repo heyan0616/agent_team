@@ -1,0 +1,71 @@
+# Local configuration and secrets
+.env
+.env.*
+!.env.example
+!.env.*.example
+
+# Python runtime / tooling
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+/build/
+/dist/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.pyright/
+.coverage
+.coverage.*
+htmlcov/
+coverage.xml
+.hypothesis/
+.tox/
+.nox/
+.ipynb_checkpoints/
+
+# Node / frontend build
+node_modules/
+.vite/
+*.tsbuildinfo
+frontend/dist/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Test and QA output
+playwright-report/
+test-results/
+blob-report/
+playwright/.cache/
+/screenshots/
+
+# Application runtime data
+/workspace/
+/checkpoints/
+/queue/
+*.sqlite
+*.sqlite3
+*.db
+.nexus_seeded
+
+# Local caches, tool runs and editor files
+.cache/
+.tmp/
+.archify/
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+*.log
+
+# OS metadata
+.DS_Store
+._*
+Thumbs.db
+Desktop.ini

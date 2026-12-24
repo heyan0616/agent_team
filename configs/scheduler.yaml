@@ -1,0 +1,8 @@
+scheduler:
+  enabled: true
+  timezone: "Asia/Hong_Kong"
+  default_misfire_policy: "skip"
+  default_concurrency_policy: "skip"
+  default_failure_policy: "notify"
+  grace_seconds: 30
+

@@ -1,0 +1,16 @@
+app:
+  name: "Nexus"
+  tagline: "Virtual Team OS"
+  environment: "local"
+  host: "127.0.0.1"
+  port: 8000
+  log_level: "INFO"
+  timezone: "Asia/Hong_Kong"
+  api_prefix: "/api/v1"
+  cors_origins:
+    - "http://127.0.0.1:5173"
+    - "http://localhost:5173"
+    - "http://127.0.0.1:8000"
+  seed_demo: true
+  seed_demo_runs: true
+

@@ -1,0 +1,10 @@
+ui:
+  theme: "dark"
+  allow_theme_toggle: true
+  reduce_motion: false
+  sidebar_collapsed: false
+  density: "comfortable"
+  brand:
+    name: "Nexus"
+    descriptor: "Virtual Team OS"
+

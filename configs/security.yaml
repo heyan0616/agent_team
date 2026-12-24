@@ -1,0 +1,9 @@
+security:
+  # Authentication is opt-in for local/self-hosted deployments. When enabled,
+  # every /api route except health (and signed inbound webhooks) needs a token.
+  auth_enabled: false
+  token_default_expiry_days: 30
+  # Reject inbound webhooks whose timestamp is more than this many seconds old.
+  webhook_tolerance_seconds: 300
+  # Tests or self-hosted callbacks can explicitly allow private callback hosts.
+  allow_private_webhook_hosts: false

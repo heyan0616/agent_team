@@ -1,0 +1,551 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nexus — Mission Control (proposed redesign mockup)</title>
+<style>
+/* --------------------------------------------------------------- fonts */
+@font-face{font-family:'Fira Sans';font-weight:400;src:url('../node_modules/@fontsource/fira-sans/files/fira-sans-latin-400-normal.woff2') format('woff2');}
+@font-face{font-family:'Fira Sans';font-weight:500;src:url('../node_modules/@fontsource/fira-sans/files/fira-sans-latin-500-normal.woff2') format('woff2');}
+@font-face{font-family:'Fira Sans';font-weight:600;src:url('../node_modules/@fontsource/fira-sans/files/fira-sans-latin-600-normal.woff2') format('woff2');}
+@font-face{font-family:'Fira Code';font-weight:400;src:url('../node_modules/@fontsource/fira-code/files/fira-code-latin-400-normal.woff2') format('woff2');}
+@font-face{font-family:'Fira Code';font-weight:500;src:url('../node_modules/@fontsource/fira-code/files/fira-code-latin-500-normal.woff2') format('woff2');}
+
+/* -------------------------------------------------------------- tokens */
+:root,html[data-theme='dark']{
+  color-scheme:dark;
+  --bg:#0a0f16; --panel:#0f1620; --panel-2:#151e2c; --panel-3:#1b2738; --field:#0b121c;
+  --border:#243244; --border-strong:#3a4f69; --border-soft:#172130;
+  --text:#e8eef7; --text-soft:#b9c7da; --muted:#8193aa; --faint:#5f7189;
+  --primary:#6da9ff; --primary-strong:#a5c7ff; --primary-soft:rgba(109,169,255,.14);
+  --primary-softer:rgba(109,169,255,.07); --primary-ink:#06101c;
+  --info:#6cb6ff; --info-soft:rgba(108,182,255,.12);
+  --success:#5fcf9a; --success-soft:rgba(95,207,154,.12);
+  --warning:#d9ab62; --danger:#ff8585;
+  --grid:rgba(109,169,255,.07);
+}
+html[data-theme='light']{
+  color-scheme:light;
+  --bg:#ffffff; --panel:#ffffff; --panel-2:#f5f8fc; --panel-3:#eaeff6; --field:#ffffff;
+  --border:#ccd6e2; --border-strong:#8fa1b8; --border-soft:#e3e9f0;
+  --text:#0f1b2d; --text-soft:#33465d; --muted:#5c6f87; --faint:#7f8fa4;
+  --primary:#1d4ed8; --primary-strong:#1e40af; --primary-soft:rgba(29,78,216,.08);
+  --primary-softer:rgba(29,78,216,.04); --primary-ink:#ffffff;
+  --info:#0369a1; --info-soft:rgba(3,105,161,.08);
+  --success:#15803d; --success-soft:rgba(21,128,61,.08);
+  --warning:#92400e; --danger:#b91c1c;
+  --grid:rgba(29,78,216,.06);
+}
+:root{
+  --sans:'Fira Sans',system-ui,sans-serif;
+  --mono:'Fira Code',ui-monospace,Menlo,monospace;
+  --r-xs:5px; --r-sm:7px; --r:9px; --r-lg:12px;
+  /* proposed spacing scale: 3 steps only */
+  --sp-tight:8px; --sp:12px; --sp-loose:24px;
+  /* proposed type scale: 6 steps, 11.5px floor for content */
+  --t-display:40px; --t-metric:28px; --t-title:14px;
+  --t-body:13px; --t-meta:11.5px; --t-eyebrow:11px;
+}
+
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{
+  font-family:var(--sans); font-size:14px; line-height:1.5;
+  color:var(--text); background:var(--bg);
+  -webkit-font-smoothing:antialiased;
+}
+body::before{
+  content:''; position:fixed; inset:0; z-index:-1; pointer-events:none;
+  background-image:linear-gradient(var(--grid) 1px,transparent 1px),linear-gradient(90deg,var(--grid) 1px,transparent 1px);
+  background-size:52px 52px;
+  -webkit-mask-image:linear-gradient(180deg,rgba(0,0,0,.9),transparent 62%);
+          mask-image:linear-gradient(180deg,rgba(0,0,0,.9),transparent 62%);
+}
+a{color:inherit;text-decoration:none}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+svg{display:block}
+:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
+
+/* ---------------------------------------------------------------- shell */
+.app{display:grid;grid-template-columns:240px minmax(0,1fr);min-height:100vh}
+.sidebar{
+  background:var(--panel); border-right:1px solid var(--border);
+  display:flex;flex-direction:column;padding:var(--sp) var(--sp) var(--sp);
+  position:sticky;top:0;height:100vh;
+}
+.brand{display:flex;align-items:center;gap:var(--sp-tight);padding:4px 4px 16px}
+.brand-mark{width:26px;height:26px;border:1px solid var(--border-strong);border-radius:var(--r-sm);
+  background:var(--primary-soft);display:grid;place-items:center;color:var(--primary-strong);flex:none}
+.brand-name{font-size:var(--t-title);font-weight:600;letter-spacing:-.01em}
+.brand-sub{font-family:var(--mono);font-size:var(--t-eyebrow);color:var(--muted);letter-spacing:.06em}
+
+.nav-group{margin-top:16px}
+.nav-group-label{font-family:var(--mono);font-size:var(--t-eyebrow);font-weight:500;
+  letter-spacing:.13em;text-transform:uppercase;color:var(--faint);padding:0 8px 6px}
+.nav-item{display:flex;align-items:center;gap:10px;padding:7px 8px;border-radius:var(--r-sm);
+  font-size:var(--t-body);color:var(--text-soft);border:1px solid transparent}
+.nav-item svg{color:var(--muted);flex:none}
+.nav-item.is-active{background:var(--primary-softer);border-color:rgba(109,169,255,.18);color:var(--text)}
+.nav-item.is-active svg{color:var(--primary-strong)}
+.nav-count{margin-left:auto;font-family:var(--mono);font-size:var(--t-eyebrow);color:var(--muted)}
+.sidebar-foot{margin-top:auto;border-top:1px solid var(--border-soft);padding-top:var(--sp);
+  display:flex;align-items:center;gap:10px;font-size:var(--t-meta);color:var(--muted)}
+.dot{width:7px;height:7px;border-radius:50%;background:var(--success);flex:none}
+.dot-info{background:var(--info)} .dot-muted{background:var(--border-strong)}
+
+.topbar{height:56px;border-bottom:1px solid var(--border);background:var(--panel);
+  display:flex;align-items:center;gap:var(--sp);padding:0 28px;position:sticky;top:0;z-index:5}
+.crumb{font-family:var(--mono);font-size:var(--t-eyebrow);letter-spacing:.13em;
+  text-transform:uppercase;color:var(--muted)}
+.crumb b{color:var(--text);font-weight:500}
+.search{margin-left:auto;display:flex;align-items:center;gap:var(--sp-tight);height:32px;min-width:300px;
+  padding:0 10px;border:1px solid var(--border);border-radius:var(--r-sm);background:var(--field);
+  color:var(--muted);font-size:var(--t-meta)}
+.search kbd{margin-left:auto;font-family:var(--mono);font-size:var(--t-eyebrow);
+  border:1px solid var(--border);border-radius:var(--r-xs);padding:1px 5px;color:var(--faint)}
+.icon-btn{width:32px;height:32px;display:grid;place-items:center;border-radius:var(--r-sm);
+  border:1px solid var(--border);color:var(--muted)}
+
+.btn{display:inline-flex;align-items:center;gap:6px;border-radius:var(--r-sm);
+  font-size:var(--t-meta);font-weight:500;padding:7px 12px;border:1px solid var(--border);
+  color:var(--text);background:var(--panel-2);white-space:nowrap}
+.btn-sm{padding:5px 10px;font-size:var(--t-meta)}
+.btn-lg{padding:9px 16px;font-size:var(--t-body)}
+.btn-primary{background:var(--primary);border-color:var(--primary);color:var(--primary-ink);font-weight:600}
+.btn-icon{padding:7px;width:32px;justify-content:center}
+
+.main{max-width:1500px;margin:0 auto;padding:var(--sp-loose) 28px 40px;
+  display:flex;flex-direction:column;gap:var(--sp-loose)}
+
+/* ----------------------------------------------------------------- hero */
+.hero{border:1px solid var(--border);border-radius:var(--r-lg);background:var(--panel);
+  padding:20px 24px;display:grid;grid-template-columns:minmax(0,1fr) minmax(320px,400px);
+  gap:var(--sp-loose);align-items:start}
+.eyebrow{display:flex;align-items:center;gap:7px;font-family:var(--mono);font-size:var(--t-eyebrow);
+  font-weight:500;letter-spacing:.13em;text-transform:uppercase;color:var(--primary-strong)}
+.hero h1{margin-top:10px;font-size:var(--t-display);font-weight:600;line-height:1.06;
+  letter-spacing:-.034em;max-width:16ch}
+.hero h1 em{font-style:normal;color:var(--primary-strong)}
+.lede{margin-top:10px;font-size:var(--t-body);line-height:1.6;color:var(--muted);max-width:72ch}
+.hero-actions{margin-top:16px;display:flex;gap:var(--sp-tight)}
+
+/* quick launch — the single launch surface on the page */
+.ql{border:1px solid var(--border);border-radius:var(--r);background:var(--panel-2);
+  padding:13px;display:flex;flex-direction:column;gap:7px}
+.ql-head{display:flex;align-items:center;gap:var(--sp-tight)}
+.ql-mark{width:28px;height:28px;border-radius:var(--r-sm);border:1px solid rgba(109,169,255,.24);
+  background:var(--primary-soft);color:var(--primary-strong);display:grid;place-items:center;flex:none}
+.ql-head h2{font-size:var(--t-title);font-weight:600}
+.ql-head p{font-size:var(--t-meta);color:var(--muted);line-height:1.4}
+.seg{display:grid;grid-template-columns:repeat(3,1fr);gap:3px;padding:3px;
+  border:1px solid var(--border-soft);border-radius:var(--r-sm);background:var(--field)}
+.seg button{display:flex;align-items:center;justify-content:center;gap:5px;padding:6px;
+  border-radius:var(--r-xs);border:1px solid transparent;font-size:var(--t-meta);
+  font-weight:500;color:var(--muted)}
+.seg button.on{background:var(--panel-3);border-color:var(--border-strong);color:var(--text)}
+.field{height:32px;display:flex;align-items:center;justify-content:space-between;
+  padding:0 10px;border:1px solid var(--border);border-radius:var(--r-sm);
+  background:var(--field);font-size:var(--t-meta);color:var(--text-soft)}
+.field svg{color:var(--muted)}
+textarea.field{height:auto;min-height:46px;padding:8px 10px;display:block;
+  font-family:inherit;font-size:var(--t-meta);color:var(--muted);resize:vertical;line-height:1.5}
+.ql-foot{display:flex;align-items:center;gap:var(--sp-tight)}
+.ql-foot .btn-primary{flex:1;justify-content:center}
+
+/* ------------------------------------------------------------------ kpi */
+.kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--sp)}
+.kpi{display:block;border:1px solid var(--border);border-radius:var(--r-lg);background:var(--panel);
+  padding:12px 16px;transition:border-color 140ms,background 140ms}
+.kpi:hover{border-color:var(--border-strong);background:var(--panel-2)}
+.kpi-top{display:flex;align-items:center;justify-content:space-between}
+.kpi-label{font-family:var(--mono);font-size:var(--t-eyebrow);font-weight:500;
+  letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
+.kpi-arrow{color:var(--faint)}
+.kpi:hover .kpi-arrow{color:var(--text-soft)}
+.kpi-value{margin-top:4px;font-family:var(--mono);font-size:var(--t-metric);font-weight:500;
+  letter-spacing:-.05em;line-height:1.1;font-variant-numeric:tabular-nums}
+.kpi-state{margin-top:4px;display:flex;align-items:center;gap:6px;
+  font-size:var(--t-meta);color:var(--muted)}
+
+/* ----------------------------------------------------------------- grid */
+.cols{display:grid;grid-template-columns:minmax(0,1.65fr) minmax(280px,.85fr);
+  gap:var(--sp);align-items:start}
+.stack{display:flex;flex-direction:column;gap:var(--sp);min-width:0}
+.panel{border:1px solid var(--border);border-radius:var(--r-lg);background:var(--panel)}
+.panel-head{display:flex;align-items:center;gap:var(--sp-tight);padding:14px 16px 10px}
+.panel-head svg{color:var(--primary-strong);flex:none}
+.panel-head h3{font-size:var(--t-title);font-weight:600}
+.panel-head .hint{font-size:var(--t-meta);color:var(--muted)}
+.panel-head .link{margin-left:auto;display:inline-flex;align-items:center;gap:4px;
+  font-size:var(--t-meta);color:var(--primary-strong)}
+.panel-body{padding:0 16px 14px}
+
+.run{display:flex;gap:var(--sp);padding:12px 8px;border-radius:var(--r-sm);
+  border-bottom:1px solid var(--border-soft)}
+.run:last-child{border-bottom:0}
+.run:hover{background:var(--panel-2)}
+.run-ico{width:30px;height:30px;border-radius:var(--r-sm);border:1px solid var(--border-soft);
+  background:var(--panel-2);color:var(--text-soft);display:grid;place-items:center;flex:none}
+.run-main{min-width:0;flex:1}
+.run-title{display:flex;align-items:center;gap:var(--sp-tight)}
+.run-title span{font-size:var(--t-title);font-weight:500}
+.run-meta{margin-top:2px;display:flex;align-items:center;gap:6px;flex-wrap:wrap;
+  font-size:var(--t-meta);color:var(--muted)}
+.sep{color:var(--faint)}
+.run-task{margin-top:4px;font-size:var(--t-body);color:var(--text-soft);
+  display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden}
+.run-aside{margin-left:auto;display:flex;flex-direction:column;align-items:flex-end;
+  gap:4px;flex:none;font-size:var(--t-meta);color:var(--muted)}
+.bar{width:120px;height:4px;border-radius:2px;background:var(--panel-3);overflow:hidden}
+.bar i{display:block;height:100%;background:var(--primary)}
+
+.badge{display:inline-flex;align-items:center;gap:5px;border-radius:var(--r-xs);
+  font-family:var(--mono);font-size:var(--t-eyebrow);font-weight:500;padding:2px 6px;
+  border:1px solid var(--border);background:var(--panel-2);color:var(--text-soft);white-space:nowrap}
+.badge.ok{background:var(--success-soft);border-color:transparent;color:var(--success)}
+.badge.run{background:var(--info-soft);border-color:transparent;color:var(--info)}
+.badge.pri{background:var(--primary-soft);border-color:transparent;color:var(--primary-strong)}
+
+.team-row{display:flex;align-items:center;gap:10px;padding:8px;border-radius:var(--r-sm);
+  border-bottom:1px solid var(--border-soft)}
+.team-row:last-child{border-bottom:0}
+.team-row:hover{background:var(--panel-2)}
+.av{width:28px;height:28px;border-radius:var(--r-sm);display:grid;place-items:center;flex:none;
+  font-family:var(--mono);font-size:var(--t-eyebrow);font-weight:500;color:#fff}
+.team-name{font-size:var(--t-body);font-weight:500}
+.team-role{font-size:var(--t-meta);color:var(--muted)}
+.team-row .dot{margin-left:auto}
+
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:1px;background:var(--border-soft);
+  border-top:1px solid var(--border-soft);border-radius:0 0 var(--r-lg) var(--r-lg);overflow:hidden}
+.stat{background:var(--panel);padding:10px 12px;font-size:var(--t-meta);color:var(--muted)}
+.stat b{display:block;font-family:var(--mono);font-size:var(--t-title);font-weight:500;color:var(--text)}
+
+.status-row{display:flex;align-items:center;justify-content:space-between;gap:var(--sp-tight);
+  padding:8px 0;border-bottom:1px solid var(--border-soft)}
+.status-row:last-of-type{border-bottom:0}
+.status-row span{display:flex;align-items:center;gap:var(--sp-tight);
+  font-size:var(--t-meta);color:var(--text-soft)}
+.status-row svg{color:var(--muted)}
+.note{margin-top:10px;font-size:var(--t-meta);color:var(--muted);line-height:1.55}
+.note code{font-family:var(--mono);font-size:var(--t-eyebrow);color:var(--text-soft)}
+
+/* annotation callouts (mockup only) */
+.ann{display:none}
+body.annotate .ann{display:flex}
+.ann{position:absolute;align-items:center;gap:6px;font-family:var(--mono);font-size:11px;
+  font-weight:500;color:#0b111a;background:#d9ab62;border-radius:var(--r-xs);
+  padding:3px 7px;white-space:nowrap;z-index:9}
+.rel{position:relative}
+
+/* ------------------------------------------------------------ responsive */
+@media (max-width:1080px){
+  .app{grid-template-columns:1fr}
+  .sidebar{display:none}
+  .hero{grid-template-columns:1fr}
+}
+@media (max-width:760px){
+  .topbar{padding:0 12px}
+  .search{display:none}
+  .main{padding:var(--sp) 12px 32px;gap:var(--sp)}
+  .hero{padding:16px}
+  .hero h1{font-size:28px}
+  .kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .cols{grid-template-columns:1fr}
+  .bar{width:72px}
+}
+</style>
+</head>
+<body>
+<div class="app">
+
+  <!-- ================================================================ sidebar -->
+  <aside class="sidebar">
+    <div class="brand">
+      <span class="brand-mark">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3 3 8l9 5 9-5-9-5Z"/><path d="m3 16 9 5 9-5"/></svg>
+      </span>
+      <span>
+        <div class="brand-name">Nexus</div>
+        <div class="brand-sub">VIRTUAL TEAM</div>
+      </span>
+    </div>
+
+    <div class="nav-group">
+      <div class="nav-group-label">Operate</div>
+      <a class="nav-item is-active"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>Mission Control</a>
+      <a class="nav-item"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>Runs<span class="nav-count">128</span></a>
+      <a class="nav-item"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="11" width="18" height="10" rx="2"/><circle cx="12" cy="5" r="2"/><path d="M12 7v4"/></svg>Agents<span class="nav-count">8</span></a>
+      <a class="nav-item"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="6" height="6" rx="1"/><rect x="15" y="3" width="6" height="6" rx="1"/><rect x="9" y="15" width="6" height="6" rx="1"/><path d="M6 9v3h12V9M12 12v3"/></svg>Workflows<span class="nav-count">5</span></a>
+      <a class="nav-item"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="9" cy="8" r="3"/><circle cx="17" cy="9" r="2.5"/><path d="M3 20c0-3.3 2.7-5 6-5s6 1.7 6 5M15 20c0-2 .8-3.4 2.4-3.9"/></svg>Hives<span class="nav-count">3</span></a>
+    </div>
+
+    <div class="nav-group">
+      <div class="nav-group-label">Improve</div>
+      <a class="nav-item"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>Evaluations</a>
+      <a class="nav-item"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2Z"/></svg>Library</a>
+      <a class="nav-item"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>Schedules</a>
+      <a class="nav-item"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3h.1a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8v.1a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/></svg>Settings</a>
+    </div>
+
+    <div class="sidebar-foot">
+      <span class="dot"></span> Backend connected
+    </div>
+  </aside>
+
+  <!-- ================================================================== main -->
+  <div>
+    <header class="topbar">
+      <div class="crumb"><b>Mission Control</b> / Dashboard</div>
+      <div class="search">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        Search agents, runs, prompts
+        <kbd>⌘K</kbd>
+      </div>
+      <button class="icon-btn" aria-label="Toggle theme">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/></svg>
+      </button>
+      <button class="btn btn-primary btn-sm">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
+        New run
+      </button>
+    </header>
+
+    <main class="main">
+
+      <!-- ============================================================ hero -->
+      <section class="hero rel">
+        <span class="ann" style="left:-8px;top:-12px">P6 · hero 353px → 286px</span>
+        <div>
+          <div class="eyebrow">
+            <span class="dot dot-info"></span> Mission Control / Good afternoon
+          </div>
+          <h1>Brief the work. <em>Watch it move.</em></h1>
+          <p class="lede">Brief an agent, run a workflow or convene a hive. Every handoff, review and approval stays on the record while the run moves.</p>
+          <div class="hero-actions">
+            <a class="btn btn-lg">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="m10 8 6 4-6 4V8Z"/></svg>
+              View all runs
+            </a>
+          </div>
+        </div>
+
+        <form class="ql rel" onsubmit="return false">
+          <span class="ann" style="right:-8px;top:-12px">P3 · single launch surface</span>
+          <div class="ql-head">
+            <span class="ql-mark">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4.5 16.5c-1.5 1.3-2 5-2 5s3.7-.5 5-2c.7-.8.7-2 0-2.8-.8-.7-2-.7-3 .8Z"/><path d="m12 15-3-3a22 22 0 0 1 8-9 22 22 0 0 1-9 8Z"/><path d="M14.5 4.5c2-1.5 4.5-2 4.5-2s-.5 2.5-2 4.5"/></svg>
+            </span>
+            <div>
+              <h2>Quick launch</h2>
+              <p>Pick a target, set the task, start the run.</p>
+            </div>
+          </div>
+
+          <div class="seg" role="group" aria-label="Orchestration type">
+            <button class="on"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="6" height="6" rx="1"/><rect x="15" y="3" width="6" height="6" rx="1"/><rect x="9" y="15" width="6" height="6" rx="1"/><path d="M6 9v3h12V9M12 12v3"/></svg>Workflow</button>
+            <button><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="9" cy="8" r="3"/><circle cx="17" cy="9" r="2.5"/><path d="M3 20c0-3.3 2.7-5 6-5s6 1.7 6 5M15 20c0-2 .8-3.4 2.4-3.9"/></svg>Hive</button>
+            <button><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="11" width="18" height="10" rx="2"/><circle cx="12" cy="5" r="2"/><path d="M12 7v4"/></svg>Agent</button>
+          </div>
+
+          <div class="field">
+            Six-week pilot plan — research &amp; brief
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg>
+          </div>
+
+          <textarea class="field" readonly>Turn a six-week pilot plan into a researched, reviewed brief for the leadership review.</textarea>
+
+          <div class="ql-foot">
+            <button class="btn btn-primary">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
+              Launch run
+            </button>
+            <button class="btn btn-icon" aria-label="Advanced options">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg>
+            </button>
+          </div>
+        </form>
+      </section>
+
+      <!-- ============================================================ kpis -->
+      <section class="kpis rel">
+        <span class="ann" style="left:-8px;top:-12px">P1/P2 · no 4-colour icons, no filler hints</span>
+
+        <a class="kpi">
+          <div class="kpi-top">
+            <span class="kpi-label">Total runs</span>
+            <svg class="kpi-arrow" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M7 17 17 7M8 7h9v9"/></svg>
+          </div>
+          <div class="kpi-value">128</div>
+          <div class="kpi-state">All orchestration types</div>
+        </a>
+
+        <a class="kpi">
+          <div class="kpi-top">
+            <span class="kpi-label">Running now</span>
+            <svg class="kpi-arrow" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M7 17 17 7M8 7h9v9"/></svg>
+          </div>
+          <div class="kpi-value">3</div>
+          <div class="kpi-state"><span class="dot dot-info"></span> In flight right now</div>
+        </a>
+
+        <a class="kpi">
+          <div class="kpi-top">
+            <span class="kpi-label">Agents</span>
+            <svg class="kpi-arrow" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M7 17 17 7M8 7h9v9"/></svg>
+          </div>
+          <div class="kpi-value">8</div>
+          <div class="kpi-state"><span class="dot"></span> All enabled</div>
+        </a>
+
+        <a class="kpi">
+          <div class="kpi-top">
+            <span class="kpi-label">Completed</span>
+            <svg class="kpi-arrow" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M7 17 17 7M8 7h9v9"/></svg>
+          </div>
+          <div class="kpi-value">124</div>
+          <div class="kpi-state">1 failed today</div>
+        </a>
+      </section>
+
+      <!-- ============================================================ cols -->
+      <div class="cols">
+
+        <div class="stack">
+          <section class="panel">
+            <div class="panel-head">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="2"/><path d="M16.2 7.8a6 6 0 0 1 0 8.4M7.8 16.2a6 6 0 0 1 0-8.4M19.1 4.9a10 10 0 0 1 0 14.2M4.9 19.1a10 10 0 0 1 0-14.2"/></svg>
+              <h3>In flight</h3>
+              <span class="hint">3 missions on the board</span>
+              <a class="link">View live runs <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14M12 5l7 7-7 7"/></svg></a>
+            </div>
+            <div class="panel-body">
+              <div class="run">
+                <span class="run-ico"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="6" height="6" rx="1"/><rect x="15" y="3" width="6" height="6" rx="1"/><rect x="9" y="15" width="6" height="6" rx="1"/><path d="M6 9v3h12V9M12 12v3"/></svg></span>
+                <span class="run-main">
+                  <span class="run-title"><span>Six-week pilot plan</span><em class="badge run">Running</em></span>
+                  <span class="run-meta">Research &amp; Brief <i class="sep">·</i> Workflow <i class="sep">·</i> Review proposal</span>
+                  <span class="run-task">Turn a six-week pilot plan into a researched, reviewed brief for the leadership review.</span>
+                  <span class="run-meta" style="margin-top:6px"><span class="bar"><i style="width:62%"></i></span> 62%</span>
+                </span>
+                <span class="run-aside">2h ago</span>
+              </div>
+              <div class="run">
+                <span class="run-ico"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="9" cy="8" r="3"/><circle cx="17" cy="9" r="2.5"/><path d="M3 20c0-3.3 2.7-5 6-5s6 1.7 6 5M15 20c0-2 .8-3.4 2.4-3.9"/></svg></span>
+                <span class="run-main">
+                  <span class="run-title"><span>Market entry review</span><em class="badge run">Awaiting approval</em></span>
+                  <span class="run-meta">Launch Hive <i class="sep">·</i> Hive <i class="sep">·</i> Approve final copy</span>
+                  <span class="run-task">Compare a modular monolith against a service split for the billing domain.</span>
+                </span>
+                <span class="run-aside">41m ago</span>
+              </div>
+            </div>
+          </section>
+
+          <section class="panel">
+            <div class="panel-head">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+              <h3>Recent runs</h3>
+              <span class="hint">The latest work across your virtual company</span>
+              <a class="link">View all runs <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14M12 5l7 7-7 7"/></svg></a>
+            </div>
+            <div class="panel-body">
+              <div class="run">
+                <span class="run-ico"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="11" width="18" height="10" rx="2"/><circle cx="12" cy="5" r="2"/><path d="M12 7v4"/></svg></span>
+                <span class="run-main">
+                  <span class="run-title"><span>Architecture proposal</span><em class="badge ok">Completed</em></span>
+                  <span class="run-meta">Noah Kim <i class="sep">·</i> Agent <i class="sep">·</i> 3 artifacts</span>
+                  <span class="run-task">Compare a modular monolith against a service split for the billing domain.</span>
+                </span>
+                <span class="run-aside">3h ago</span>
+              </div>
+              <div class="run">
+                <span class="run-ico"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="6" height="6" rx="1"/><rect x="15" y="3" width="6" height="6" rx="1"/><rect x="9" y="15" width="6" height="6" rx="1"/><path d="M6 9v3h12V9M12 12v3"/></svg></span>
+                <span class="run-main">
+                  <span class="run-title"><span>Launch narrative</span><em class="badge ok">Completed</em></span>
+                  <span class="run-meta">Content Pipeline <i class="sep">·</i> Workflow <i class="sep">·</i> 2 artifacts</span>
+                  <span class="run-task">Shape a concise launch narrative and a one-page FAQ for the pilot announcement.</span>
+                </span>
+                <span class="run-aside">5h ago</span>
+              </div>
+              <div class="run">
+                <span class="run-ico"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="9" cy="8" r="3"/><circle cx="17" cy="9" r="2.5"/><path d="M3 20c0-3.3 2.7-5 6-5s6 1.7 6 5M15 20c0-2 .8-3.4 2.4-3.9"/></svg></span>
+                <span class="run-main">
+                  <span class="run-title"><span>Vendor risk assessment</span><em class="badge">Failed</em></span>
+                  <span class="run-meta">Risk Hive <i class="sep">·</i> Hive <i class="sep">·</i> step 4 of 6</span>
+                  <span class="run-task">Review a proposal that allows the vendor to change scope after sign-off.</span>
+                </span>
+                <span class="run-aside">Yesterday</span>
+              </div>
+            </div>
+          </section>
+
+          <section class="panel">
+            <div class="panel-head">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M9 21V9"/></svg>
+              <h3>Start from a template</h3>
+              <span class="hint">Proven teams and pipelines</span>
+              <a class="link">All templates <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14M12 5l7 7-7 7"/></svg></a>
+            </div>
+            <div class="panel-body" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--sp)">
+              <a class="ql" style="padding:12px">
+                <span class="run-title"><span style="font-size:var(--t-body)">Research &amp; Brief</span></span>
+                <span style="font-size:var(--t-meta);color:var(--muted)">A creative brief → long-form draft, with a review gate.</span>
+              </a>
+              <a class="ql" style="padding:12px">
+                <span class="run-title"><span style="font-size:var(--t-body)">Architecture Review</span></span>
+                <span style="font-size:var(--t-meta);color:var(--muted)">A pragmatic architecture proposal with trade-offs.</span>
+              </a>
+            </div>
+          </section>
+        </div>
+
+        <aside class="stack">
+          <section class="panel">
+            <div class="panel-head">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="9" cy="8" r="3"/><circle cx="17" cy="9" r="2.5"/><path d="M3 20c0-3.3 2.7-5 6-5s6 1.7 6 5M15 20c0-2 .8-3.4 2.4-3.9"/></svg>
+              <h3>Your AI team</h3>
+              <span class="hint">8 on the roster</span>
+            </div>
+            <div class="panel-body">
+              <div class="team-row"><span class="av" style="background:#3f6f8f">NK</span><span><div class="team-name">Noah Kim</div><div class="team-role">Operations Planner</div></span><span class="dot"></span></div>
+              <div class="team-row"><span class="av" style="background:#4f7a6b">AO</span><span><div class="team-name">Amina Okafor</div><div class="team-role">Critical Reviewer</div></span><span class="dot"></span></div>
+              <div class="team-row"><span class="av" style="background:#6b6f8f">EW</span><span><div class="team-name">Eli Ward</div><div class="team-role">Software Engineer</div></span><span class="dot"></span></div>
+              <div class="team-row"><span class="av" style="background:#8a6a52">JL</span><span><div class="team-name">Jules Lin</div><div class="team-role">Product Manager</div></span><span class="dot"></span></div>
+              <div class="team-row"><span class="av" style="background:#567a84">PN</span><span><div class="team-name">Priya Nair</div><div class="team-role">Research Analyst</div></span><span class="dot"></span></div>
+            </div>
+            <div class="stats">
+              <div class="stat"><b>3</b>hives</div>
+              <div class="stat"><b>5</b>workflows</div>
+              <div class="stat"><b>14</b>tools &amp; skills</div>
+            </div>
+          </section>
+
+          <section class="panel">
+            <div class="panel-head">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
+              <h3>System status</h3>
+              <a class="link">Settings</a>
+            </div>
+            <div class="panel-body">
+              <div class="status-row"><span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="3" width="20" height="7" rx="1"/><rect x="2" y="14" width="20" height="7" rx="1"/></svg>Nexus backend</span><em class="badge ok">Online</em></div>
+              <div class="status-row"><span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/></svg>Studio Demo Engine</span><em class="badge pri">Demo active</em></div>
+              <div class="status-row"><span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/></svg>Storage</span><em class="badge">Filesystem</em></div>
+              <div class="status-row"><span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 2v4M12 18v4M4.9 4.9l2.8 2.8M16.3 16.3l2.8 2.8"/></svg>Model provider</span><em class="badge">Unavailable</em></div>
+              <p class="note">Set <code>$LLM_API_KEY</code> to enable a live provider. Demo runs are always labelled <em class="badge pri">Simulation</em>.</p>
+            </div>
+          </section>
+        </aside>
+      </div>
+    </main>
+  </div>
+</div>
+
+<script>
+const q=new URLSearchParams(location.search);
+if(q.get('theme'))document.documentElement.dataset.theme=q.get('theme');
+if(q.get('annotate')==='1')document.body.classList.add('annotate');
+</script>
+</body>
+</html>

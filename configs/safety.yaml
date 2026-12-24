@@ -1,0 +1,20 @@
+safety:
+  workspace_allowlist:
+    - "./workspace"
+  allowed_http_domains:
+    - "api.github.com"
+    - "news.ycombinator.com"
+    - "en.wikipedia.org"
+  require_approval_permissions:
+    - "write"
+    - "external_side_effect"
+  max_file_bytes: 2000000
+  max_http_response_bytes: 500000
+  http_timeout_seconds: 15
+  allowed_shell_commands: []
+  blocked_path_segments:
+    - ".ssh"
+    - ".aws"
+    - ".env"
+    - "secrets"
+
