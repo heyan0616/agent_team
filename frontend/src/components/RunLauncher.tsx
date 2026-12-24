@@ -270,6 +270,7 @@ export default function RunLauncher({ open, onClose }: { open: boolean; onClose:
         type="button"
         className="more-toggle"
         aria-expanded={showMore}
+        aria-controls="launcher-more-options"
         onClick={() => setShowMore((prev) => !prev)}
       >
         <ChevronDown size={15} className={showMore ? 'is-open' : undefined} aria-hidden="true" />
@@ -277,7 +278,7 @@ export default function RunLauncher({ open, onClose }: { open: boolean; onClose:
       </button>
 
       {showMore ? (
-        <div className="form-grid">
+        <div id="launcher-more-options" className="form-grid">
           <Field label="Run title" htmlFor="launcher-title" hint="Optional. A short label for the run list and mission header.">
             <Input
               id="launcher-title"

@@ -1,10 +1,15 @@
-import { useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
   BookOpen,
+  Check,
+  ChevronDown,
+  Code2,
   FlaskConical,
+  Globe,
   Play,
   Pencil,
+  Plug,
   Plus,
   Search,
   SearchX,
@@ -13,7 +18,16 @@ import {
   Trash2,
   Wrench,
 } from 'lucide-react';
-import type { Collection, Skill, SkillInput, Tool, ToolInput, ToolTestResponse } from '../api/types';
+import type {
+  Collection,
+  McpDiscoveryResponse,
+  McpServer,
+  Skill,
+  Tool,
+  ToolHandler,
+  ToolInput,
+  ToolTestResponse,
+} from '../api/types';
 import { definitions, errorMessage } from '../api/client';
 import { useApi, useDebounced, useDocumentTitle } from '../lib/hooks';
 import { cx, formatDate, parseJsonText, prettyJson, slugify, timeAgo } from '../lib/format';
@@ -38,6 +52,7 @@ import {
   Toggle,
 } from '../components/ui';
 import DeleteDialog from '../components/DeleteDialog';
+import SkillStudioModal from '../components/SkillStudio';
 import { useToast } from '../state/AppState';
 
 type Tab = 'skills' | 'tools';
@@ -54,6 +69,20 @@ const IMPLEMENTATIONS = [
   { value: 'python', label: 'Python' },
   { value: 'mcp', label: 'MCP' },
 ];
+
+const IMPLEMENTATION_HINTS: Record<string, string> = {
+  builtin: 'Run a trusted handler that ships with the Nexus runtime.',
+  http: 'Call an HTTP endpoint with a configured request template.',
+  python: 'Run a small Python function in the guarded inline sandbox.',
+  mcp: 'Call a tool exposed by a registered MCP server.',
+};
+
+const IMPLEMENTATION_ICONS: Record<string, typeof Wrench> = {
+  builtin: Wrench,
+  http: Globe,
+  python: Code2,
+  mcp: Plug,
+};
 
 export function permissionTone(permission?: string | null): 'info' | 'warning' | 'danger' | 'neutral' {
   if (permission === 'read') return 'info';
@@ -92,7 +121,16 @@ export default function Library() {
   const filteredSkills = useMemo(() => {
     if (!needle) return skillItems;
     return skillItems.filter((skill) =>
-      [skill.name, skill.slug, skill.description, skill.category, skill.instructions, ...(skill.tags ?? [])]
+      [
+        skill.name,
+        skill.slug,
+        skill.description,
+        skill.category,
+        skill.instructions,
+        skill.execution?.mode,
+        ...(skill.tags ?? []),
+        ...(skill.files ?? []).map((file) => file.path),
+      ]
         .filter(Boolean)
         .join(' ')
         .toLowerCase()
@@ -240,13 +278,36 @@ export default function Library() {
                 <div className="agent-card-tags">
                   {skill.category ? <Badge tone="primary">{skill.category}</Badge> : null}
                   {skill.version ? <span className="stat-pill mono">v{skill.version}</span> : null}
+                  <span
+                    className="stat-pill"
+                    title={
+                      skill.execution?.mode === 'inline'
+                        ? `Inline Python: ${skill.execution.entrypoint ?? 'no entrypoint'}`
+                        : skill.execution?.mode === 'handler'
+                          ? `Backend handler: ${skill.execution.handler ?? 'not selected'}`
+                          : 'Prompt-only skill'
+                    }
+                  >
+                    {skill.execution?.mode === 'inline'
+                      ? 'Inline Python'
+                      : skill.execution?.mode === 'handler'
+                        ? 'Handler'
+                        : 'Prompt only'}
+                  </span>
+                  {(skill.files?.length ?? 0) > 0 ? (
+                    <span className="stat-pill" title={(skill.files ?? []).map((file) => file.path).join(', ')}>
+                      {skill.files?.length} file{skill.files?.length === 1 ? '' : 's'}
+                    </span>
+                  ) : null}
                   {(skill.tags ?? []).slice(0, 3).map((tag) => (
                     <Tag key={tag}>{tag}</Tag>
                   ))}
                 </div>
-                {skill.instructions ? (
-                  <p className="cap-excerpt">{skill.instructions.slice(0, 160)}{skill.instructions.length > 160 ? '…' : ''}</p>
-                ) : null}
+                <p className={cx('cap-excerpt', !skill.instructions && 'is-empty')}>
+                  {skill.instructions
+                    ? `${skill.instructions.slice(0, 160)}${skill.instructions.length > 160 ? '…' : ''}`
+                    : 'No playbook yet — open this skill to add instructions.'}
+                </p>
                 <div className="agent-card-foot">
                   <div className="agent-card-meta">
                     <span title={skill.updated_at ? formatDate(skill.updated_at) : undefined}>
@@ -372,7 +433,7 @@ export default function Library() {
       )}
 
       {skillEditor ? (
-        <SkillEditorModal
+        <SkillStudioModal
           skill={skillEditor.skill}
           onClose={() => setSkillEditor(null)}
           onSaved={() => {
@@ -415,146 +476,179 @@ export default function Library() {
   );
 }
 
-/* ------------------------------------------------------------------ skills */
+/* ------------------------------------------------------------------- tools */
 
-function SkillEditorModal({
-  skill,
-  onClose,
-  onSaved,
+function HandlerPicker({
+  handlers,
+  value,
+  onChange,
+  loading,
+  error,
 }: {
-  skill: Skill | null;
-  onClose: () => void;
-  onSaved: () => void;
+  handlers: ToolHandler[];
+  value: string;
+  onChange: (handler: string) => void;
+  loading: boolean;
+  error: string | null;
 }) {
-  const editing = Boolean(skill);
-  const [name, setName] = useState(skill?.name ?? '');
-  const [slug, setSlug] = useState(skill?.slug ?? '');
-  const [description, setDescription] = useState(skill?.description ?? '');
-  const [category, setCategory] = useState(skill?.category ?? 'general');
-  const [version, setVersion] = useState(skill?.version ?? '1.0.0');
-  const [instructions, setInstructions] = useState(skill?.instructions ?? '');
-  const [tags, setTags] = useState<string[]>(skill?.tags ?? []);
-  const [enabled, setEnabled] = useState(skill?.enabled !== false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const toast = useToast();
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const [activeIndex, setActiveIndex] = useState(0);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const selected = handlers.find((handler) => handler.name === value) ?? null;
+  const filtered = useMemo(() => {
+    const needle = query.trim().toLowerCase();
+    if (!needle) return handlers;
+    return handlers.filter((handler) =>
+      [handler.name, handler.label, handler.group, handler.description, ...handler.arguments]
+        .join(' ')
+        .toLowerCase()
+        .includes(needle),
+    );
+  }, [handlers, query]);
 
-  const submit = async (event: FormEvent) => {
-    event.preventDefault();
-    setError(null);
-    if (!name.trim()) {
-      setError('A skill name is required.');
-      return;
-    }
-    const input: SkillInput = {
-      slug: slug.trim() || slugify(name),
-      name: name.trim(),
-      description: description.trim(),
-      category: category.trim() || 'general',
-      version: version.trim() || '1.0.0',
-      tags,
-      instructions,
-      references: skill?.references ?? [],
-      scripts: skill?.scripts ?? [],
-      compatible_agent_types: skill?.compatible_agent_types ?? [],
-      enabled,
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (event: MouseEvent) => {
+      if (rootRef.current && !rootRef.current.contains(event.target as Node)) setOpen(false);
     };
-    setBusy(true);
-    try {
-      if (editing && skill) await definitions.updateSkill(skill.id, input);
-      else await definitions.createSkill(input);
-      toast.success(editing ? 'Skill updated.' : `Skill “${input.name}” created.`);
-      onSaved();
-    } catch (err) {
-      setError(errorMessage(err));
-    } finally {
-      setBusy(false);
-    }
+    document.addEventListener('mousedown', onPointerDown);
+    return () => document.removeEventListener('mousedown', onPointerDown);
+  }, [open]);
+
+  useEffect(() => {
+    setQuery('');
+    setActiveIndex(0);
+  }, [open]);
+
+  useEffect(() => {
+    setActiveIndex(0);
+  }, [query]);
+
+  const choose = (name: string) => {
+    onChange(name);
+    setOpen(false);
   };
 
+  const listId = 'tool-handler-options';
+
   return (
-    <Modal
-      open
-      onClose={onClose}
-      size="lg"
-      eyebrow={editing ? 'Edit capability' : 'New capability'}
-      title={editing ? `Edit skill` : 'Create a skill'}
-      footer={
-        <div className="modal-actions">
-          <Button variant="ghost" type="button" onClick={onClose} disabled={busy}>
-            Cancel
-          </Button>
-          <Button variant="primary" type="submit" form="skill-form" loading={busy}>
-            {editing ? 'Save skill' : 'Create skill'}
-          </Button>
-        </div>
-      }
-    >
-      <form id="skill-form" className="form-stack" onSubmit={(event) => void submit(event)}>
-        {error ? (
-          <Callout tone="danger" title="Could not save skill">
-            {error}
-          </Callout>
-        ) : null}
-        <div className="form-grid cols-2">
-          <Field label="Name" htmlFor="skill-name" required>
+    <div className={cx('handler-picker', open && 'is-open')} ref={rootRef}>
+      <button
+        type="button"
+        id="tool-handler-trigger"
+        className="handler-picker-trigger"
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-controls={open ? listId : undefined}
+        onClick={() => setOpen((current) => !current)}
+      >
+        <span className="handler-picker-value">
+          {selected ? (
+            <>
+              <span className="handler-picker-selected">{selected.label}</span>
+              <code className="handler-picker-code">{selected.name}</code>
+            </>
+          ) : value ? (
+            <span className="handler-picker-code">{value}</span>
+          ) : (
+            <span className="handler-picker-placeholder">Choose a handler…</span>
+          )}
+        </span>
+        <ChevronDown size={16} aria-hidden="true" className="handler-picker-chevron" />
+      </button>
+
+      {open ? (
+        <div className="handler-picker-pop">
+          <div className="handler-picker-search">
+            <Search size={14} aria-hidden="true" />
             <Input
-              id="skill-name"
-              value={name}
-              onChange={(event) => {
-                setName(event.target.value);
-                if (!editing && !slug) {
-                  /* slug is derived on submit when left blank */
+              aria-label="Search handlers"
+              role="combobox"
+              aria-expanded="true"
+              aria-controls={listId}
+              aria-autocomplete="list"
+              aria-activedescendant={
+                filtered.length > 0 ? `tool-handler-option-${Math.min(activeIndex, filtered.length - 1)}` : undefined
+              }
+              autoFocus
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'ArrowDown') {
+                  event.preventDefault();
+                  setActiveIndex((current) => Math.min(filtered.length - 1, current + 1));
+                } else if (event.key === 'ArrowUp') {
+                  event.preventDefault();
+                  setActiveIndex((current) => Math.max(0, current - 1));
+                } else if (event.key === 'Enter') {
+                  event.preventDefault();
+                  const option = filtered[Math.min(activeIndex, filtered.length - 1)];
+                  if (option) choose(option.name);
+                } else if (event.key === 'Escape') {
+                  event.stopPropagation();
+                  setOpen(false);
                 }
               }}
-              placeholder="e.g. Competitor Research"
-              autoFocus
+              placeholder="Search by name, group or description…"
             />
-          </Field>
-          <Field label="Slug" htmlFor="skill-slug" hint="Leave blank to derive it from the name.">
-            <Input id="skill-slug" value={slug} onChange={(event) => setSlug(event.target.value)} placeholder="competitor-research" className="mono" />
-          </Field>
-          <Field label="Category" htmlFor="skill-category">
-            <Input id="skill-category" value={category} onChange={(event) => setCategory(event.target.value)} placeholder="research" />
-          </Field>
-          <Field label="Version" htmlFor="skill-version">
-            <Input id="skill-version" value={version} onChange={(event) => setVersion(event.target.value)} placeholder="1.0.0" />
-          </Field>
+          </div>
+          <div
+            id={listId}
+            className="handler-picker-list"
+            role="listbox"
+            aria-label="Available builtin handlers"
+            onKeyDown={(event) => {
+              if (event.key === 'Escape') {
+                event.stopPropagation();
+                setOpen(false);
+              }
+            }}
+          >
+            {loading ? <p className="handler-picker-note">Loading handlers…</p> : null}
+            {error ? <p className="handler-picker-note is-error">{error}</p> : null}
+            {!loading && !error && filtered.length === 0 ? (
+              <p className="handler-picker-note">No handlers match “{query.trim()}”.</p>
+            ) : null}
+            {filtered.map((handler, index) => (
+              <button
+                key={handler.name}
+                id={`tool-handler-option-${index}`}
+                type="button"
+                role="option"
+                aria-selected={value === handler.name}
+                className={cx(
+                  'handler-option',
+                  index === activeIndex && 'is-active',
+                  value === handler.name && 'is-selected',
+                )}
+                onMouseEnter={() => setActiveIndex(index)}
+                onClick={() => choose(handler.name)}
+              >
+                <span className="handler-option-icon" aria-hidden="true">
+                  <Wrench size={14} />
+                </span>
+                <span className="handler-option-body">
+                  <span className="handler-option-title">
+                    <span>{handler.label}</span>
+                    <code>{handler.name}</code>
+                  </span>
+                  <span className="handler-option-desc">{handler.description}</span>
+                  <span className="handler-option-args">
+                    {handler.group} · {handler.arguments.length ? handler.arguments.join(', ') : 'no arguments'}
+                  </span>
+                </span>
+                {value === handler.name ? (
+                  <Check size={14} aria-hidden="true" className="handler-option-check" />
+                ) : null}
+              </button>
+            ))}
+          </div>
         </div>
-        <Field label="Description" htmlFor="skill-description" hint="One or two lines shown in the capability library.">
-          <Textarea
-            id="skill-description"
-            rows={2}
-            value={description}
-            onChange={(event) => setDescription(event.target.value)}
-            placeholder="What this skill helps an agent do."
-          />
-        </Field>
-        <Field label="Instructions" htmlFor="skill-instructions" hint="The playbook an agent follows when this skill is attached.">
-          <Textarea
-            id="skill-instructions"
-            rows={7}
-            value={instructions}
-            onChange={(event) => setInstructions(event.target.value)}
-            placeholder={'1. Clarify the goal…\n2. Gather evidence…\n3. Return a structured answer…'}
-            className="mono textarea-code"
-          />
-        </Field>
-        <Field label="Tags" hint="Press Enter or comma to add.">
-          <TagInput value={tags} onChange={setTags} placeholder="research, analysis…" ariaLabel="Skill tags" />
-        </Field>
-        <div className="toggle-row">
-          <Toggle checked={enabled} onChange={setEnabled} label="Enabled" />
-          <span className="muted-note muted-note-sm">
-            {editing ? 'Changes apply to future runs that use this skill.' : 'Disabled skills stay in the library but are not offered to agents.'}
-          </span>
-        </div>
-      </form>
-    </Modal>
+      ) : null}
+    </div>
   );
 }
-
-/* ------------------------------------------------------------------- tools */
 
 function ToolEditorModal({
   tool,
@@ -582,10 +676,61 @@ function ToolEditorModal({
   const [inputSchema, setInputSchema] = useState(
     prettyJson(tool?.input_schema ?? { type: 'object', properties: {}, additionalProperties: true }),
   );
-  const [config, setConfig] = useState(prettyJson(tool?.config ?? {}));
+  const initialConfig = (tool?.config ?? {}) as Record<string, unknown>;
+  const [httpUrl, setHttpUrl] = useState(typeof initialConfig.url === 'string' ? initialConfig.url : '');
+  const [httpMethod, setHttpMethod] = useState(
+    typeof initialConfig.method === 'string' ? initialConfig.method.toUpperCase() : 'GET',
+  );
+  const [httpHeaders, setHttpHeaders] = useState(
+    initialConfig.headers === undefined ? '' : prettyJson(initialConfig.headers),
+  );
+  const [httpParams, setHttpParams] = useState(
+    initialConfig.params === undefined ? '' : prettyJson(initialConfig.params),
+  );
+  const [httpBody, setHttpBody] = useState(
+    initialConfig.body === undefined ? '' : prettyJson(initialConfig.body),
+  );
+  const [pythonCode, setPythonCode] = useState(typeof initialConfig.code === 'string' ? initialConfig.code : '');
+  const [mcpServerId, setMcpServerId] = useState(
+    typeof initialConfig.server_id === 'string' ? initialConfig.server_id : '',
+  );
+  const [mcpToolName, setMcpToolName] = useState(
+    typeof initialConfig.tool_name === 'string' ? initialConfig.tool_name : '',
+  );
+  const [mcpDiscovery, setMcpDiscovery] = useState<McpDiscoveryResponse | null>(null);
+  const [mcpDiscoveryError, setMcpDiscoveryError] = useState<string | null>(null);
+  const [mcpDiscovering, setMcpDiscovering] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const toast = useToast();
+  const handlersState = useApi<{ items: ToolHandler[] }>('/tools/handlers');
+  const mcpServersState = useApi<McpServer[]>('/mcp/servers');
+  const handlerItems = handlersState.data?.items ?? [];
+  const mcpServerItems = mcpServersState.data ?? [];
+  const handlerIssue =
+    implType === 'builtin' &&
+    handler.trim() &&
+    !handlersState.loading &&
+    !handlersState.error &&
+    !handlerItems.some((item) => item.name === handler)
+      ? `The handler “${handler}” is not in the server catalog. Choose one below.`
+      : null;
+
+  const discoverMcp = async () => {
+    const serverId = mcpServerId;
+    if (!serverId) return;
+    setMcpDiscovering(true);
+    setMcpDiscoveryError(null);
+    setMcpDiscovery(null);
+    try {
+      const discovered = await definitions.discoverMcpTools(serverId);
+      if (serverId === mcpServerId) setMcpDiscovery(discovered);
+    } catch (err) {
+      if (serverId === mcpServerId) setMcpDiscoveryError(errorMessage(err));
+    } finally {
+      setMcpDiscovering(false);
+    }
+  };
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -603,14 +748,74 @@ function ToolEditorModal({
       setError('Input schema must be a JSON object.');
       return;
     }
-    const parsedConfig = parseJsonText(config, 'Config');
-    if (!parsedConfig.ok) {
-      setError(parsedConfig.error);
+    if (implType === 'builtin' && !handler.trim()) {
+      setError('Choose a builtin handler from the server catalog.');
       return;
     }
-    if (parsedConfig.value !== null && !(typeof parsedConfig.value === 'object' && !Array.isArray(parsedConfig.value))) {
-      setError('Config must be a JSON object.');
-      return;
+    const nextConfig: Record<string, unknown> = { ...(tool?.config ?? {}) };
+    if (implType === 'http') {
+      if (!httpUrl.trim()) {
+        setError('An HTTP tool needs a request URL.');
+        return;
+      }
+      const parsedHeaders = parseJsonText(httpHeaders, 'HTTP headers');
+      if (!parsedHeaders.ok) {
+        setError(parsedHeaders.error);
+        return;
+      }
+      if (
+        parsedHeaders.value !== undefined &&
+        (parsedHeaders.value === null ||
+          typeof parsedHeaders.value !== 'object' ||
+          Array.isArray(parsedHeaders.value))
+      ) {
+        setError('HTTP headers must be a JSON object.');
+        return;
+      }
+      const parsedParams = parseJsonText(httpParams, 'HTTP query parameters');
+      if (!parsedParams.ok) {
+        setError(parsedParams.error);
+        return;
+      }
+      if (
+        parsedParams.value !== undefined &&
+        (parsedParams.value === null ||
+          typeof parsedParams.value !== 'object' ||
+          Array.isArray(parsedParams.value))
+      ) {
+        setError('HTTP query parameters must be a JSON object.');
+        return;
+      }
+      const parsedBody = parseJsonText(httpBody, 'HTTP body');
+      if (!parsedBody.ok) {
+        setError(parsedBody.error);
+        return;
+      }
+      nextConfig.url = httpUrl.trim();
+      nextConfig.method = httpMethod;
+      if (parsedHeaders.value === undefined) delete nextConfig.headers;
+      else nextConfig.headers = parsedHeaders.value;
+      if (parsedParams.value === undefined) delete nextConfig.params;
+      else nextConfig.params = parsedParams.value;
+      if (parsedBody.value === undefined) delete nextConfig.body;
+      else nextConfig.body = parsedBody.value;
+    }
+    if (implType === 'python') {
+      if (!pythonCode.trim()) {
+        setError('Python tool source is required. Define a run(args) function.');
+        return;
+      }
+      nextConfig.code = pythonCode;
+    }
+    if (implType === 'mcp') {
+      if (!mcpServerId.trim() || !mcpToolName.trim()) {
+        setError('Choose an MCP server and enter or discover a remote tool name.');
+        return;
+      }
+      nextConfig.server_id = mcpServerId.trim();
+      nextConfig.tool_name = mcpToolName.trim();
+      const server = mcpServerItems.find((item) => item.id === mcpServerId);
+      if (server) nextConfig.server_name = server.name;
     }
     const timeout = Number(timeoutSeconds);
     const retries = Number(maxRetries);
@@ -622,6 +827,7 @@ function ToolEditorModal({
       setError('Max retries must be a non-negative whole number.');
       return;
     }
+    const httpHandler = tool?.handler === 'web.fetch' ? 'web.fetch' : 'http.fetch';
     const input: ToolInput = {
       slug: slug.trim() || slugify(name),
       name: name.trim(),
@@ -629,10 +835,10 @@ function ToolEditorModal({
       category: category.trim() || 'general',
       version: version.trim() || '1.0.0',
       implementation_type: implType,
-      handler: handler.trim(),
+      handler: implType === 'builtin' ? handler.trim() : implType === 'http' ? httpHandler : '',
       input_schema: (parsedSchema.value ?? {}) as Record<string, unknown>,
       output_schema: tool?.output_schema ?? null,
-      config: (parsedConfig.value ?? {}) as Record<string, unknown>,
+      config: nextConfig,
       timeout_seconds: timeout,
       max_retries: retries,
       permission,
@@ -658,6 +864,7 @@ function ToolEditorModal({
       open
       onClose={onClose}
       size="xl"
+      className="tool-editor-modal"
       eyebrow={editing ? 'Edit capability' : 'New capability'}
       title={editing ? 'Edit tool' : 'Create a tool'}
       footer={
@@ -694,19 +901,39 @@ function ToolEditorModal({
         <Field label="Description" htmlFor="tool-description" hint="What the tool does and when an agent should reach for it.">
           <Textarea id="tool-description" rows={2} value={description} onChange={(event) => setDescription(event.target.value)} />
         </Field>
+        <div className="tool-impl-section">
+          <div className="tool-impl-head">
+            <span className="field-label">Implementation</span>
+            <span className="tool-impl-caption">Pick the runtime contract first — the fields below adapt to it.</span>
+          </div>
+          <div className="tool-impl-grid" role="radiogroup" aria-label="Tool implementation">
+            {IMPLEMENTATIONS.map((option) => {
+              const Icon = IMPLEMENTATION_ICONS[option.value] ?? Wrench;
+              const active = implType === option.value;
+              return (
+                <label key={option.value} className={cx('tool-impl-card', active && 'is-active')}>
+                  <input
+                    type="radio"
+                    name="tool-implementation"
+                    value={option.value}
+                    checked={active}
+                    onChange={() => setImplType(option.value)}
+                  />
+                  <span className="tool-impl-icon">
+                    <Icon size={16} aria-hidden="true" />
+                  </span>
+                  <span className="tool-impl-copy">
+                    <strong>{option.label}</strong>
+                    <span>{IMPLEMENTATION_HINTS[option.value]}</span>
+                  </span>
+                  <Check size={14} className="tool-impl-check" aria-hidden="true" />
+                </label>
+              );
+            })}
+          </div>
+        </div>
+
         <div className="form-grid cols-2">
-          <Field label="Implementation" htmlFor="tool-impl">
-            <Select id="tool-impl" value={implType} onChange={(event) => setImplType(event.target.value)}>
-              {IMPLEMENTATIONS.map((option) => (
-                <option key={option.value} value={option.value}>
-                  {option.label}
-                </option>
-              ))}
-            </Select>
-          </Field>
-          <Field label="Handler" htmlFor="tool-handler" hint="Builtin handler name understood by the backend tool runtime.">
-            <Input id="tool-handler" value={handler} onChange={(event) => setHandler(event.target.value)} placeholder="web_search" className="mono" />
-          </Field>
           <Field label="Permission" htmlFor="tool-permission" hint="Higher permissions require an approval flow in context.">
             <Select id="tool-permission" value={permission} onChange={(event) => setPermission(event.target.value)}>
               {PERMISSIONS.map((option) => (
@@ -735,6 +962,211 @@ function ToolEditorModal({
             </div>
           </Field>
         </div>
+
+        {implType === 'builtin' && (
+          <section className="tool-impl-config" aria-label="Builtin handler configuration">
+            <div className="tool-impl-config-head">
+              <span className="eyebrow">Builtin handler</span>
+              <p>Choose from handlers registered in the backend runtime. You never need to type a handler id from memory.</p>
+            </div>
+            <Field
+              label="Handler"
+              htmlFor="tool-handler-trigger"
+              required
+              error={handlerIssue}
+              hint="Search by handler id, label, group, or description."
+            >
+              <HandlerPicker
+                handlers={handlerItems}
+                value={handler}
+                onChange={setHandler}
+                loading={handlersState.loading}
+                error={handlersState.error}
+              />
+            </Field>
+          </section>
+        )}
+
+        {implType === 'http' && (
+          <section className="tool-impl-config" aria-label="HTTP request configuration">
+            <div className="tool-impl-config-head">
+              <span className="eyebrow">HTTP request</span>
+              <p>Build the request template. Values in headers may reference backend environment variables as <code>{'${ENV_VAR}'}</code>.</p>
+            </div>
+            <div className="form-grid cols-2">
+              <Field label="Request URL" htmlFor="tool-http-url" required>
+                <Input
+                  id="tool-http-url"
+                  value={httpUrl}
+                  onChange={(event) => setHttpUrl(event.target.value)}
+                  placeholder="https://api.example.com/search"
+                  className="mono"
+                />
+              </Field>
+              <Field label="Method" htmlFor="tool-http-method">
+                <Select id="tool-http-method" value={httpMethod} onChange={(event) => setHttpMethod(event.target.value)}>
+                  {['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD'].map((method) => (
+                    <option key={method} value={method}>
+                      {method}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+            </div>
+            <Field label="Headers" htmlFor="tool-http-headers" hint="JSON object of request headers. Use sparse templates if the endpoint allows it.">
+              <Textarea
+                id="tool-http-headers"
+                rows={4}
+                value={httpHeaders}
+                onChange={(event) => setHttpHeaders(event.target.value)}
+                className="mono textarea-code"
+                spellCheck={false}
+                placeholder='{"Accept": "application/json"}'
+              />
+            </Field>
+            <div className="form-grid cols-2">
+              <Field label="Query parameters" htmlFor="tool-http-params" hint="JSON object. These are merged into the request query string.">
+                <Textarea
+                  id="tool-http-params"
+                  rows={4}
+                  value={httpParams}
+                  onChange={(event) => setHttpParams(event.target.value)}
+                  className="mono textarea-code"
+                  spellCheck={false}
+                  placeholder='{"q": "nexus"}'
+                />
+              </Field>
+              <Field label="Request body" htmlFor="tool-http-body" hint="Optional JSON body. Leave empty for GET-style requests.">
+                <Textarea
+                  id="tool-http-body"
+                  rows={4}
+                  value={httpBody}
+                  onChange={(event) => setHttpBody(event.target.value)}
+                  className="mono textarea-code"
+                  spellCheck={false}
+                  placeholder='{"limit": 10}'
+                />
+              </Field>
+            </div>
+          </section>
+        )}
+
+        {implType === 'python' && (
+          <section className="tool-impl-config" aria-label="Python configuration">
+            <Callout tone="info" icon={ShieldAlert} title="Python runs in the guarded inline sandbox">
+              Define <code>def run(args)</code> and return JSON-serialisable data. Network and workspace
+              file access are blocked, imports are allow-listed, and timeouts are capped at 30 seconds.
+            </Callout>
+            <Field
+              label="Python source"
+              htmlFor="tool-python-code"
+              required
+              hint="The function receives the validated arguments as one dictionary."
+            >
+              <Textarea
+                id="tool-python-code"
+                rows={10}
+                value={pythonCode}
+                onChange={(event) => setPythonCode(event.target.value)}
+                className="mono textarea-code"
+                spellCheck={false}
+                placeholder={'def run(args):\n    text = str(args.get("text", ""))\n    return {"length": len(text)}'}
+              />
+            </Field>
+          </section>
+        )}
+
+        {implType === 'mcp' && (
+          <section className="tool-impl-config" aria-label="MCP configuration">
+            <div className="tool-impl-config-head">
+              <span className="eyebrow">MCP server tool</span>
+              <p>Bind this definition to a tool advertised by a registered Model Context Protocol server.</p>
+            </div>
+            {mcpServersState.loading ? <p className="tool-impl-footnote">Loading MCP servers…</p> : null}
+            {mcpServersState.error ? (
+              <Callout tone="warning" title="Could not load MCP servers">
+                {mcpServersState.error}
+              </Callout>
+            ) : null}
+            {!mcpServersState.loading && !mcpServersState.error && mcpServerItems.length === 0 ? (
+              <Callout tone="info" title="No MCP servers are registered">
+                Register an MCP server in the backend before configuring an MCP tool.
+              </Callout>
+            ) : null}
+            <div className="form-grid cols-2">
+              <Field label="MCP server" htmlFor="tool-mcp-server" required>
+                <Select
+                  id="tool-mcp-server"
+                  value={mcpServerId}
+                  onChange={(event) => {
+                    setMcpServerId(event.target.value);
+                    setMcpDiscovery(null);
+                    setMcpDiscoveryError(null);
+                  }}
+                >
+                  <option value="">Choose a server…</option>
+                  {mcpServerItems.map((server) => (
+                    <option key={server.id} value={server.id}>
+                      {server.name} {server.enabled === false ? '(disabled)' : ''}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+              <Field label="Remote tool name" htmlFor="tool-mcp-tool" required hint="Select a discovered tool or type the remote name.">
+                <div className="tool-mcp-tool-row">
+                  <Input
+                    id="tool-mcp-tool"
+                    value={mcpToolName}
+                    onChange={(event) => setMcpToolName(event.target.value)}
+                    placeholder="search_documents"
+                    className="mono"
+                  />
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => void discoverMcp()}
+                    loading={mcpDiscovering}
+                    disabled={!mcpServerId || mcpDiscovering}
+                  >
+                    Discover
+                  </Button>
+                </div>
+              </Field>
+            </div>
+            {mcpDiscoveryError ? (
+              <Callout tone="warning" title="Could not discover MCP tools">
+                {mcpDiscoveryError}
+              </Callout>
+            ) : null}
+            {mcpDiscovery ? (
+              <div className="tool-mcp-discovery">
+                <div className="tool-mcp-discovery-head">
+                  <span className="eyebrow">Discovered from {mcpDiscovery.server_name}</span>
+                  <Badge tone="neutral">{mcpDiscovery.count} tools</Badge>
+                </div>
+                {mcpDiscovery.tools.length === 0 ? (
+                  <p className="tool-impl-footnote">This server did not advertise any tools.</p>
+                ) : (
+                  <div className="tool-mcp-discovery-list">
+                    {mcpDiscovery.tools.map((item) => (
+                      <button
+                        key={item.name}
+                        type="button"
+                        className={cx('tool-mcp-discovery-item', mcpToolName === item.name && 'is-selected')}
+                        onClick={() => setMcpToolName(item.name)}
+                      >
+                        <span className="mono">{item.name}</span>
+                        <span>{item.description || item.title || 'No description provided.'}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ) : null}
+          </section>
+        )}
+
         <div className="toggle-row toggle-row-wrap">
           <Toggle checked={requiresApproval} onChange={setRequiresApproval} label="Requires approval" />
           <Toggle checked={enabled} onChange={setEnabled} label="Enabled" />
@@ -751,16 +1183,6 @@ function ToolEditorModal({
             rows={6}
             value={inputSchema}
             onChange={(event) => setInputSchema(event.target.value)}
-            className="mono textarea-code"
-            spellCheck={false}
-          />
-        </Field>
-        <Field label="Config" htmlFor="tool-config" hint="JSON object of static tool configuration. Keep secrets in the backend config files.">
-          <Textarea
-            id="tool-config"
-            rows={4}
-            value={config}
-            onChange={(event) => setConfig(event.target.value)}
             className="mono textarea-code"
             spellCheck={false}
           />

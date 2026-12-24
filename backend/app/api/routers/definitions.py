@@ -4,15 +4,62 @@ from __future__ import annotations
 from typing import Any
 
 from fastapi import APIRouter, Body, Depends, Query
+from pydantic import ValidationError
 
 from app.api.deps import get_platform
-from app.domain.models import RunCreate
+from app.core.errors import AppError
+from app.domain.models import RunCreate, Skill
 from app.platform import Platform
 
 router = APIRouter(tags=["definitions"])
 
 DEFINITION_KINDS = ("agents", "skills", "tools", "workflows", "hives")
 _ALL_KINDS = (*DEFINITION_KINDS, "templates")
+
+
+@router.get("/skills/handlers")
+def list_skill_handlers(platform: Platform = Depends(get_platform)) -> dict[str, Any]:
+    """Trusted server-side handlers that a skill can bind to."""
+    return {"items": platform.skill_runtime.handlers()}
+
+
+@router.get("/tools/handlers")
+def list_tool_handlers(platform: Platform = Depends(get_platform)) -> dict[str, Any]:
+    """Trusted server-side handlers that a builtin tool can bind to."""
+    return {"items": platform.tool_runtime.toolbox.catalog()}
+
+
+def _skill_or_validation_error(raw: Any) -> Skill:
+    if not isinstance(raw, dict):
+        raise AppError("validation_error", "A skill payload is required", 422)
+    try:
+        return Skill.model_validate(raw)
+    except ValidationError as exc:
+        details = exc.errors(include_url=False)
+        clean = [{"loc": [str(x) for x in e.get("loc", [])], "msg": str(e.get("msg", ""))} for e in details]
+        message = "; ".join(f"{'.'.join(e['loc'])}: {e['msg']}" for e in clean[:5])
+        raise AppError("validation_error", f"The skill is invalid: {message}", 422, {"errors": clean}) from exc
+
+
+@router.post("/skills/test")
+async def test_skill_draft(
+    payload: dict[str, Any] = Body(...),
+    platform: Platform = Depends(get_platform),
+) -> dict[str, Any]:
+    """Run an unsaved Skill Studio draft against the same runtime as saved skills."""
+    skill = _skill_or_validation_error((payload or {}).get("skill"))
+    arguments = (payload or {}).get("arguments") or {}
+    return await platform.skill_runtime.run(skill, arguments)
+
+
+@router.post("/skills/validate")
+def validate_skill_draft(
+    payload: dict[str, Any] = Body(...),
+    platform: Platform = Depends(get_platform),
+) -> dict[str, Any]:
+    """Validate an unsaved Skill Studio draft without writing it."""
+    skill = _skill_or_validation_error((payload or {}).get("skill"))
+    return platform.skill_runtime.validate(skill)
 
 
 def _register_definition_routes(kind: str) -> None:
@@ -94,6 +141,27 @@ def validate_workflow(ident: str, platform: Platform = Depends(get_platform)) ->
 @router.post("/hives/{ident}/validate")
 def validate_hive(ident: str, platform: Platform = Depends(get_platform)) -> dict[str, Any]:
     return platform.services.definitions.validate("hives", ident)
+
+
+@router.post("/skills/{ident}/validate")
+def validate_skill(ident: str, platform: Platform = Depends(get_platform)) -> dict[str, Any]:
+    return platform.services.definitions.validate("skills", ident)
+
+
+@router.post("/tools/{ident}/validate")
+def validate_tool(ident: str, platform: Platform = Depends(get_platform)) -> dict[str, Any]:
+    return platform.services.definitions.validate("tools", ident)
+
+
+@router.post("/skills/{ident}/test")
+async def test_skill(
+    ident: str,
+    payload: dict[str, Any] = Body(default={}),
+    platform: Platform = Depends(get_platform),
+) -> dict[str, Any]:
+    skill = platform.services.definitions.get("skills", ident)
+    arguments = (payload or {}).get("arguments") or {}
+    return await platform.skill_runtime.run(skill, arguments)
 
 
 @router.post("/tools/{ident}/test")

@@ -46,6 +46,25 @@ increment `version`. Deletion of a referenced Agent/Skill/Tool/Workflow is
 blocked with `409 resource_in_use`; pass `?force=true` to override after
 confirmation.
 
+### Skills 2.0 helpers
+
+| Method | Path | Description |
+|---|---|---|
+| GET | `/skills/handlers` | Trusted backend handler registry: `{items:[{id,label,description,input_schema,example}]}` |
+| POST | `/skills/validate` | Validate an unsaved Skill Studio draft: `{skill}` → `{valid, errors[], warnings[]}` |
+| POST | `/skills/test` | Execute an unsaved draft: `{skill, arguments?}` → SkillRunResult |
+| POST | `/skills/{id}/validate` | Validate the saved skill |
+| POST | `/skills/{id}/test` | Execute the saved skill with `{arguments?}` |
+
+`SkillRunResult` is `{ok, mode, duration_ms, result, logs}`; failures add
+`error` and a machine-readable `code` such as `invalid_arguments`,
+`invalid_source`, `unknown_handler` or `timeout`. It is JSON-serialisable and
+reports user-code failures without throwing. `mode=instructions` returns
+`not_executable` because prompt-only skills are not executed.
+An executable skill attached to an Agent appears as the synthetic tool
+`skill__<slug>`; calls are gated and recorded as `tool` Steps. The full field
+  list and package layout are in [SKILLS.md](./SKILLS.md).
+
 Agent bodies accept `harness: "native" | "deep_agents"` (default `native`);
 `deep_agents` requires the optional `.[deepagents]` extra and otherwise fails
 with `deep_agents_unavailable`. Workflow runs with the default LangGraph +

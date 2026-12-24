@@ -38,13 +38,40 @@ quality_gate · avatar · tags[] · version · enabled · harness · timestamps`
 
 ## Skill
 
-`id · slug · name · description · version · category · tags[] ·
-instructions_file · instructions · references[] · scripts[] ·
-compatible_agent_types[] · enabled · timestamps`
+`id · slug · name · description · version · category · tags[] · instructions ·
+files[{path, content, encoding?}] · license · compatibility · metadata{} ·
+allowed_tools[] · execution{mode, entrypoint, handler, input_schema,
+timeout_seconds} · references[] · scripts[] · compatible_agent_types[] ·
+enabled · timestamps`
 
-A skill is a directory: `skill.yaml` + `SKILL.md` (+ reference files). The
-`instructions` field mirrors `SKILL.md`. The SkillResolver builds a lightweight
-index and loads detailed instructions only for the most relevant skills.
+A skill is a portable **Agent Skills** package on disk:
+`SKILL.md` (YAML frontmatter + instructions body), `skill.yaml` (machine
+mirror with execution settings), and optional `scripts/`, `references/` and
+`assets/` files. `files[{path, content, encoding?}]` is the editor-facing
+bundle. `encoding` defaults to `utf-8`; `base64` marks binary assets such as
+XLSX or images (decoded size is still capped at 256 KiB). Paths are relative,
+must stay under those three roots and may not escape the skill directory.
+
+- Discovery fields — `name`, `description`, `license`, `compatibility`,
+  `metadata`, `allowed_tools` — are the cheap first layer. The playbook
+  (`instructions`) is the second layer. Reference files and scripts are only
+  reached when the author/runtime needs them. The model never receives the
+  whole bundle up front: prompt-only skills contribute a capped playbook,
+  while executable skills expose an `input_schema`.
+- `execution.mode`: `instructions` (prompt-only, default) · `inline`
+  (Python entrypoint under `scripts/`, allowlisted imports/builtins, JSON-only
+  stdin/stdout, memory/CPU limits and 1–30 s timeout) · `handler` (a trusted
+  server handler id from `GET /skills/handlers`). Inline execution is a
+  bounded transformation sandbox, not arbitrary Python or a general shell;
+  complex logic belongs in a developer-registered handler. See
+  [Skills 2.0](SKILLS.md).
+- Assigned, enabled executable skills (`inline` / `handler`) are presented to
+  both native and Deep Agents harnesses as synthetic tools
+  `skill__<slug>`. Calls honour the Run gate and are recorded as a `tool`
+  Step with `input={skill, arguments}` and `output={result}`.
+- `allowed_tools` is Agent Skills compatibility metadata; it does not widen
+  the platform's existing agent/tool allowlist or approval policy, which
+  remain enforced by `ToolRuntime`.
 
 ## Tool
 

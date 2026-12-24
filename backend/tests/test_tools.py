@@ -319,3 +319,116 @@ def test_write_permission_tool_rejection_fails_run_without_side_effect(env):
     assert approval["decision_note"] == "do not write"
     step = next(s for s in snap["steps"] if s["node_id"] == "write")
     assert step["status"] == "FAILED"
+
+
+def test_builtin_handler_catalog_lists_trusted_runtime_handlers(env):
+    response = env.get("/tools/handlers")
+    assert response.status_code == 200, response.text
+    items = response.json()["items"]
+    by_name = {item["name"]: item for item in items}
+
+    from app.runtime.builtin_tools import BuiltinToolbox
+
+    assert set(by_name) == set(BuiltinToolbox.HANDLERS)
+    assert by_name["workspace.read"]["label"] == "Read a workspace file"
+    assert "path" in by_name["workspace.read"]["arguments"]
+    assert all(item["description"] for item in items)
+    assert all(item["group"] for item in items)
+
+    # It must be a static route, not swallowed by /tools/{ident}.
+    assert env.get("/tools/handlers").status_code == 200
+
+
+def test_python_tool_runs_in_the_guarded_sandbox_and_can_be_tested(env):
+    created = env.post(
+        "/tools",
+        {
+            "slug": "python-echo",
+            "name": "Python echo",
+            "description": "Echo a message from a guarded Python tool.",
+            "implementation_type": "python",
+            "handler": "",
+            "input_schema": {
+                "type": "object",
+                "properties": {"text": {"type": "string"}},
+                "required": ["text"],
+            },
+            "config": {"code": "def run(args):\n    return {'echo': args['text'], 'length': len(args['text'])}\n"},
+            "permission": "read",
+            "requires_approval": False,
+            "max_retries": 0,
+        },
+    )
+    assert created.status_code == 201, created.text
+    tool = created.json()
+    assert env.post(f"/tools/{tool['id']}/validate").json()["valid"] is True
+
+    tested = env.post(f"/tools/{tool['id']}/test", {"arguments": {"text": "honey"}})
+    assert tested.status_code == 200, tested.text
+    body = tested.json()
+    assert body["ok"] is True, body
+    assert body["result"] == {"echo": "honey", "length": 5}
+
+    # The same source restrictions as inline skills still apply.
+    blocked = env.post(
+        "/tools",
+        {
+            "slug": "python-blocked",
+            "name": "Blocked Python",
+            "implementation_type": "python",
+            "input_schema": {"type": "object", "properties": {}},
+            "config": {"code": "import os\ndef run(args):\n    return os.listdir('.')\n"},
+            "permission": "read",
+        },
+    )
+    assert blocked.status_code == 201, blocked.text
+    validation = env.post(f"/tools/{blocked.json()['id']}/validate").json()
+    assert validation["valid"] is False
+    assert any("os" in issue["message"] for issue in validation["errors"])
+
+    missing = env.post(
+        "/tools",
+        {
+            "slug": "python-missing-code",
+            "name": "Missing code",
+            "implementation_type": "python",
+            "input_schema": {"type": "object", "properties": {}},
+            "config": {},
+            "permission": "read",
+        },
+    )
+    assert missing.status_code == 201, missing.text
+    missing_validation = env.post(f"/tools/{missing.json()['id']}/validate").json()
+    assert missing_validation["valid"] is False
+    assert any("config.code" in issue["message"] for issue in missing_validation["errors"])
+
+
+def test_tool_implementation_validation_reports_contextual_errors(env):
+    http = env.post(
+        "/tools",
+        {
+            "slug": "http-without-url",
+            "name": "HTTP without URL",
+            "implementation_type": "http",
+            "handler": "http.fetch",
+            "config": {"method": "GET"},
+        },
+    )
+    assert http.status_code == 201, http.text
+    validation = env.post(f"/tools/{http.json()['id']}/validate").json()
+    assert validation["valid"] is False
+    assert any("config.url" in issue["message"] for issue in validation["errors"])
+
+    mcp = env.post(
+        "/tools",
+        {
+            "slug": "mcp-without-server",
+            "name": "MCP without server",
+            "implementation_type": "mcp",
+            "config": {"tool_name": "search"},
+        },
+    )
+    assert mcp.status_code == 201, mcp.text
+    mcp_validation = env.post(f"/tools/{mcp.json()['id']}/validate").json()
+    assert mcp_validation["valid"] is False
+    assert any("server_id" in issue["message"] for issue in mcp_validation["errors"])

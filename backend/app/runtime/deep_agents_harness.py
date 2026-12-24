@@ -390,6 +390,7 @@ class DeepAgentsHarness:
         max_tool_calls: int,
         tool_defs: list[dict[str, Any]],
         max_model_calls: int | None,
+        skill_tools: dict[str, dict[str, Any]] | None = None,
     ) -> dict[str, Any]:
         try:
             from deepagents import (
@@ -443,7 +444,7 @@ class DeepAgentsHarness:
             general_purpose_subagent=GeneralPurposeSubagentProfile(enabled=False),
         )
         register_harness_profile(f"{_PROVIDER_KEY}:{profile}", harness_profile)
-        tools = self._build_tools(hooks, tool_defs, agent)
+        tools = self._build_tools(hooks, tool_defs, agent, skill_tools or {})
         graph = create_deep_agent(model=model, tools=tools, system_prompt=system_prompt)
 
         async def _invoke(input_state: dict[str, Any]) -> dict[str, Any]:
@@ -585,8 +586,10 @@ class DeepAgentsHarness:
         hooks: _RunHooks,
         tool_defs: list[dict[str, Any]],
         agent: dict[str, Any],
+        skill_tools: dict[str, dict[str, Any]] | None = None,
     ) -> list[BaseTool]:
         tools: list[BaseTool] = []
+        skill_tools = skill_tools or {}
         for definition in tool_defs:
             function = definition.get("function") or {}
             slug = str(function.get("name") or "")
@@ -595,7 +598,7 @@ class DeepAgentsHarness:
             description = str(function.get("description") or slug)
             schema = function.get("parameters") or {"type": "object"}
 
-            def _make_coroutine(tool_slug: str) -> Callable[..., Awaitable[str]]:
+            def _make_coroutine(tool_slug: str, skill: dict[str, Any] | None = None) -> Callable[..., Awaitable[str]]:
                 async def _call(**arguments: Any) -> str:
                     if hooks.tool_calls_made >= hooks.max_tool_calls:
                         return compact_tool_result(
@@ -609,23 +612,34 @@ class DeepAgentsHarness:
                             }
                         )
                     hooks.tool_calls_made += 1
-                    result = await self.executor.tools.execute(
-                        hooks.run.id,
-                        tool_slug,
-                        arguments,
-                        agent=agent,
-                        parent_step_id=hooks.agent_step.id,
-                        node_id=hooks.node_id,
-                        round_index=hooks.round_index,
-                        task_id=hooks.task_id,
-                    )
+                    if skill is not None:
+                        result = await self.executor.platform.skill_runtime.run_for_agent(
+                            hooks.run.id,
+                            skill,
+                            arguments,
+                            parent_step_id=hooks.agent_step.id,
+                            node_id=hooks.node_id,
+                            round_index=hooks.round_index,
+                            task_id=hooks.task_id,
+                        )
+                    else:
+                        result = await self.executor.tools.execute(
+                            hooks.run.id,
+                            tool_slug,
+                            arguments,
+                            agent=agent,
+                            parent_step_id=hooks.agent_step.id,
+                            node_id=hooks.node_id,
+                            round_index=hooks.round_index,
+                            task_id=hooks.task_id,
+                        )
                     return compact_tool_result(result)
 
                 return _call
 
             tools.append(
                 StructuredTool.from_function(
-                    coroutine=_make_coroutine(slug),
+                    coroutine=_make_coroutine(slug, skill_tools.get(slug)),
                     name=slug,
                     description=description,
                     args_schema=schema,

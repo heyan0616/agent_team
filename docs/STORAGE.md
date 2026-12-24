@@ -9,7 +9,7 @@ responsibilities stay on disk.
 | Responsibility | Default | Adapter |
 |---|---|---|
 | Definitions (agents/skills/tools/workflows/hives) | `workspace/` YAML files, atomic writes | `FilesystemDefinitionStore` |
-| Skills | `workspace/skills/<category>/<slug>/` | `skill.yaml` + `SKILL.md` |
+| Skills | `workspace/skills/<category>/<slug>/` | `skill.yaml` + `SKILL.md` + optional `scripts/`, `references/`, `assets/` files |
 | Templates | `workspace/templates/templates.json` | `FilesystemDefinitionStore` (JSON sidecar) |
 | Schedules | `workspace/schedules/<category>/<slug>.yaml` | `FilesystemDefinitionStore` |
 | Conversations | `workspace/conversations/<id>/` | `FilesystemConversationRepository` (JSON + JSONL) |
@@ -31,7 +31,7 @@ responsibilities stay on disk.
 ```text
 workspace/
   agents/<category>/<slug>.yaml
-  skills/<category>/<slug>/{skill.yaml,SKILL.md}
+  skills/<category>/<slug>/{skill.yaml,SKILL.md,scripts/,references/,assets/}
   tools/<category>/<slug>.yaml
   workflows/<category>/<slug>.yaml
   hives/<category>/<slug>.yaml
@@ -56,6 +56,21 @@ Writes are serialised by an asyncio lock per store. Definitions keep a
 `schema_version`; each successful update increments `version`. Run snapshots
 embed the target definition and resolved dependency slugs/versions at start, so
 editing a definition never mutates a historical run.
+
+For a Skill, `SKILL.md` is the portable Agent Skills entrypoint: YAML
+frontmatter holds the discovery fields (`name`, `description`, `license`,
+`compatibility`, `metadata`, `allowed-tools`) and the body holds
+`instructions`. `skill.yaml` is the complete machine mirror, including the
+`execution` settings. Bundle files live beside them under `scripts/`,
+`references/` or `assets/`; paths are normalized and validated inside the
+skill directory. On update, files removed from the draft are removed from the
+directory, and changing category/slug retires the old skill folder. The
+PostgreSQL definition store keeps the same bundle and execution payload in its
+JSONB definition body; no schema migration is required.
+Each bundle file carries an `encoding`: `utf-8` (default) or `base64`. Base64
+payloads are decoded to raw bytes when written and re-encoded when loaded;
+UTF-8 files stay verbatim. This lets binary `assets/` such as XLSX or images
+survive save/reload without passing through the text editor.
 
 ## Path safety
 

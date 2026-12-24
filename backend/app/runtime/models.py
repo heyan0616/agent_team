@@ -126,7 +126,7 @@ class StudioDemoProvider:
                 spec = props.get(key, {})
                 if "default" in spec:
                     args[key] = spec["default"]
-                elif key in ("query", "topic", "question", "text", "prompt"):
+                elif key in ("query", "topic", "question", "text", "prompt", "input"):
                     args[key] = task[:300]
                 elif key == "context":
                     args[key] = ctx.get("brief", "")

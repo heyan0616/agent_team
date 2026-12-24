@@ -33,6 +33,7 @@ from app.runtime.langgraph_engine import LangGraphWorkflowEngine
 from app.runtime.models import ModelRouter
 from app.runtime.queue_worker import QueueWorker
 from app.runtime.run_manager import RunManager
+from app.runtime.skill_runtime import SkillRuntime
 from app.runtime.tool_runtime import ToolRuntime
 from app.runtime.workflow_engine import WorkflowEngine
 from app.safety.guard import PathGuard
@@ -167,6 +168,7 @@ class Platform:
         # Runtime components share this platform object.
         self.run_manager = RunManager(self)
         self.tool_runtime = ToolRuntime(self)
+        self.skill_runtime = SkillRuntime(self)
         self.agent_executor = AgentExecutor(self)
         runtime_kind = str(self.config.get("runtime.workflow_runtime", "langgraph")).strip().lower()
         if runtime_kind == "langgraph":

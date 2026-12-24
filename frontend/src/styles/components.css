@@ -1373,6 +1373,50 @@ html[data-theme='light'] .badge-info {
   min-height: 0;
 }
 
+/* Disclosure used for optional fields inside modal forms. */
+.more-toggle {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  margin-top: 14px;
+  padding: 8px 10px;
+  border: 1px dashed var(--border);
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--field) 58%, transparent);
+  color: var(--text-soft);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.4;
+  text-align: left;
+  transition: background var(--dur) var(--ease), border-color var(--dur) var(--ease),
+    color var(--dur) var(--ease);
+}
+
+.more-toggle > svg {
+  flex-shrink: 0;
+  color: var(--primary-strong);
+  transition: transform 160ms var(--ease);
+}
+
+.more-toggle > svg.is-open,
+.more-toggle[aria-expanded='true'] > svg {
+  transform: rotate(180deg);
+}
+
+.more-toggle:hover,
+.more-toggle[aria-expanded='true'] {
+  border-color: color-mix(in srgb, var(--primary) 34%, var(--border));
+  border-style: solid;
+  background: var(--primary-softer);
+  color: var(--text);
+}
+
+.more-toggle + .form-grid {
+  margin-top: 10px;
+}
+
 .modal-foot {
   display: flex;
   align-items: center;

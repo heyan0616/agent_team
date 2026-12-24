@@ -1,9 +1,9 @@
 # Nexus 设计系统 — Blueprint Console · Mission Control
 
-> 版本：2026-12-24（v5.1 · 等大蜂巢 + 多圈 honeycomb + hover / focus spotlight 与 agent dossier）
+> 版本：2026-12-24（v5.5 · Quick launch More options 样式修复；v5.4 · Tools 实现方式编辑器 / Library 稳定布局；Hive 保持 v5.1 的等大蜂巢 + 多圈 honeycomb + hover / focus spotlight 与 agent dossier）
 > 事实来源：`frontend/src/styles/tokens.css`（全部 token）与 `frontend/src/styles/field-console.css`（最后的视觉覆盖层）。
 > 旧文件 [`design-system/nexus-virtual-team/MASTER.md`](../design-system/nexus-virtual-team/MASTER.md) 是自动生成的早期方案，**已废弃**，不代表当前界面。
-> 当前范围（v5.1）：**Mission Control dashboard（含 In flight）、Hives 成员视图、HiveEditor snapshot、HiveEditor equal-size honeycomb canvas（含 7+ 节点的多圈蜂巢）、hover / focus spotlight 与 agent dossier**。其余页面沿用 v2 的 Blueprint Console 基础；旧字号/间距仍可在那些页面看到，属于后续迁移项。
+> 当前范围（v5.4）：**Mission Control dashboard（含 In flight）、Hives 成员视图、HiveEditor snapshot、HiveEditor equal-size honeycomb canvas（含 7+ 节点的多圈蜂巢）、hover / focus spotlight 与 agent dossier、Library → Skills 的 Skill Studio（含多类型文件预览）、Library → Tools 的 implementation-aware editor（Builtin / HTTP / Python / MCP）**。其余页面沿用 v2 的 Blueprint Console 基础；旧字号/间距仍可在那些页面看到，属于后续迁移项。
 
 ## 1. 一句话气质
 
@@ -179,11 +179,12 @@
 | Badge / chip | `border-radius: 999px`；语义 `-soft` 底 + 语义前景；高度紧凑，不放大图标 |
 | KPI card | Mission Control：label = `--type-eyebrow` mono/uppercase；value = `--type-metric` 28px tabular-nums；第三行 = 真实数据状态（`--type-meta` 11.5px + 6px 状态点），**已移除装饰图标、箭头和空泛 hint**。整卡可点击；不要渐变数字/光泽/巨大投影 |
 | Hero | 平面 panel，**不要顶部亮色 border**、不要 glow。Mission Control 版：display 40px 两行、lede 13px、只有 `View all runs`；不再放启动按钮或统计 meta。若加 CTA，不能在 Dashboard 造成多个主操作 |
-| Quick launch | Mission Control：唯一的运行启动面板；类型切换、Select、Textarea（`min-height: 46px`，2 行起）、Start run。hover/focus-within 有批准的唯一 3D 倾斜 + lift + 双层阴影（§3.5）；`pointerType=touch` 和 reduced-motion 关闭。顶部 `New run` 保持普通按钮，不参与 3D |
+| Quick launch | Mission Control：唯一的运行启动面板；类型切换、Select、Textarea（`min-height: 46px`，2 行起）、Start run。hover/focus-within 有批准的唯一 3D 倾斜 + lift + 双层阴影（§3.5）；`pointerType=touch` 和 reduced-motion 关闭。顶部 `New run` 保持普通按钮，不参与 3D。Modal 的 “More options — title and input JSON” 用 `.more-toggle` 全宽虚线 disclosure 行（chevron + 12px 文案，展开旋转 180°，hover / expanded 转实线并提亮），不是未接管的原生按钮（v5.5） |
 | Hive honeycomb | `HiveComb` 用尖顶六边形显示成员：3 成员 2+1、4 成员 2+2 的行排布；桌面 30×34、`pointer: coarse` 44×50，clip-path 六边形；成员保持蓝色单色系（`--primary-strong` on `--panel-3`，active `--primary` + `--primary-ink`）。hover/focus/click 逐格高亮并把底部 reading 改成 `agent · responsibility`；空成员有文字 fallback；最多显示 7 个，其余显示 `+N more`。用在 Hives 卡片与 HiveEditor snapshot |
 | Hive canvas node | 大画布用的平顶六边形（clip-path `25% 0 / 75% 0 / 100% 50% / 75% 100% / 25% 100% / 0 50%`），所有 cell 同尺寸（基准 204×176）。Coordinator 只在中心用 aura / crown / 主色 kicker 强调，不再放大。内容：`COORDINATOR` / `NODE 01` kicker（11px）+ crown / shield 图标居中于 meta 行，下接 28px 成员色 Avatar + 15px 姓名，再下 11px 角色、11.5px / 1.38 职责（`line-clamp: 3`，居中）。没有 edges / Handle / 连线，不可拖动或连接。selected 用 `aria-pressed` + primary 边 + 16% 混合底；hover / focus 走 §3.6 spotlight，默认节点只过渡背景与 transform。 |
 | Hive spotlight | HiveEditor 的 hover / focus-visible 局部光学状态（§3.6）：当前六边形玻璃抬升，其余节点 `opacity .4 / blur 1.4px / saturate .72 / scale .985`；是节点自身的瞬时状态，不是布局。桌面 fine pointer hover 生效；键盘 focus-visible 始终可达；触屏点击走 inspector。 |
 | Agent dossier | v5.1 恢复的深蓝玻璃 hover / focus 详情卡（§3.6）：portal 到 body，不占布局、`pointer-events: none`、`role="tooltip"`；展示 Avatar/live 状态、姓名与角色、Coordinator/Reviewer/Ready 标志、description、本 hive duty、2×2 Model profile/Harness/Category/Version、Skills（≤4 +N）、Tool access（≤3）、Operating style（≤2 条）、slug 与 “Click node to edit”。定位在节点右侧 / 左侧并 clamp 到视口；Escape / scroll / resize / 选择节点时关闭；coarse pointer 不显示。 |
+| Tool implementation editor | Library → Tools 的新建 / 编辑 modal（`ToolEditorModal`，固定高度 `min(780px, calc(100vh − 48px))`，`max-width: min(1040px, 100vw − 32px)`）。实现方式用四张 radio card 表达，切换只替换对应配置区：Builtin 使用可搜索的 HandlerPicker；HTTP 显示 URL / Method / Headers / Query / Body；Python 显示受限 inline 代码 + 安全说明；MCP 显示 Server / Remote tool / Discover + 空态。助记：**选实现方式，而不是手写 JSON config**。详见 §6.3。 |
 | Tabs / filter | 当前项用 `--primary-soft` + `--primary-strong`，底部/左侧用一条细的 `--primary` 线；不要整块渐变 |
 | Table / list row | 行间 1px `--border-soft`；hover `--panel-2`；选中 `--primary-softer`；数字右对齐、tabular-nums |
 | Timeline / event | 左边 1px 竖线 + 8px 圆点；成功/失败/警告点用状态色，其余 `--border-strong`；正文 `--text-soft` |
@@ -224,6 +225,15 @@ AppShell
 - **空态 / 键盘 / 移动端**：无 members 时 `.hive-canvas-empty` 给出 “No member nodes yet” 与 Add member，不渲染空 ReactFlow。`pointer: coarse` 下三个 Controls 按钮为 44×44，并移到画布顶部居中横排，避免挡住左下节点；390×844 实测按钮 44×44、无横向溢出（scrollW=390）。画布 `role`/aria label 关联节点数。
 - 默认节点只过渡背景 / border / transform；v5.1 的 spotlight（active 1.035 / 其他 .985，blur 1.4px，opacity .4）和 aura 呼吸是 §3.6 的局部例外，dossier 用 150ms rise 入场。reduced-motion 下 transition 关闭、`fitView` duration 0、aura 与 dossier 动画静止，spotlight 的静态终态保留。
 
+### 6.3 Tools implementation editor（v5.4）
+
+- **触发与结构**：Library 的 Tools tab → New tool / 编辑 tool → `ToolEditorModal`。现在先用四张 radio card 选择实现方式：**Builtin handler / HTTP request / Python / MCP**；选中的卡片有边框、图标、勾与 `aria-checked`，下方只渲染这一方式的配置区。通用 `config` JSON textarea 不再作为主要配置入口；`input_schema` 继续是高级 JSON 字段，`output_schema` 保留 pass-through。
+- **Builtin 必须可搜索**：`HandlerPicker` 从 `GET /api/v1/tools/handlers` 取系统注册的 handler 课程表（当前 12 个：`workspace.list` / `workspace.read` / `workspace.write` / `research.lookup` / `data.analyze` / `text.summarize` / `text.outline` / `datetime.now` / `json.transform` / `artifact.write` / `http.fetch` / `web.fetch`）。选择器按 name / id / group / description / arguments 过滤，展示 id、描述、分组与参数名；ArrowUp/Down/Enter/Escape、点击外部关闭。没有「手动输入 handler id」的正常路径；加载 / 错误 / 无匹配要显示状态。
+- **HTTP request**：显式字段 URL / Method / Headers / Query params / Body；Headers、Query 和 Body 作为 JSON 对象解析并带就地错误提示。保存的 `config` 只有本实现会读取的 keys（`url/method/headers/params/body`），handler 由实现自动落为 `http.fetch` 或 `web.fetch`。
+- **Python**：等宽源码 textarea + 带边框的 callout（“guarded inline sandbox / run(args) → JSON / allow-listed imports / no network or workspace access / 30s cap”）；保存为 `config.code`，交给后端同一条受限子进程检查与运行路径（不是浏览器执行）。缺少源码时就地报错，不发请求。
+- **MCP**：Server select 来自 `/api/v1/mcp/servers`（按名称/描述显示），Remote tool 可手输或点 `Discover`（`POST /mcp/servers/{id}/discover`）；无 server 时 select 是唯一选项、Discover 禁用，并有 “No MCP servers are registered…” 说明。保存 `config.server_id / tool_name / server_name`；注册与信任边界仍在后端。
+- **尺寸稳定性**：modal 采用固定高度（与 Skill Studio 相同的 `780px` 上限），不是跟着内容长短伸缩；body 内部滚动，header 与 footer sticky。实测 builtin / HTTP / Python / MCP 四个方式下 modal 均 780px；1440 light 与 390 移动端也不变。实现方式卡片桌面 4 列、`<=760px` 2 列、`<=560px` 1 列，无水平溢出。
+
 ## 7. Motion & accessibility
 
 - 时长 `--dur: 160ms`，缓动 `--ease`；默认只过渡 color / background-color / border-color / opacity。Quick Launch 的 `transform`（120ms）与 `::after` opacity 是 §3.5 的例外；Hive 六边形只做 `--dur` 160ms 背景/文字过渡；v5.1 Hive canvas 的 node spotlight（`.hive-node-frame` opacity / transform / filter 220ms，节点 transform 160ms）、dossier 的 150ms rise 与 coordinator aura 5.4s 呼吸是 §3.6 的局部例外。其它页面不得复制这些效果。
@@ -247,6 +257,10 @@ AppShell
 | `frontend/src/pages/Dashboard.tsx` | Mission Control hero / KPI / Quick Launch / **In flight** 结构；In flight 调 `/runs?limit=50&status=…` 与四态；Quick Launch 的 pointer tilt 与 reduced-motion 守卫；六档 type tokens 的消费者 |
 | `frontend/src/components/HiveComb.tsx` | Hive 成员蜂巢：尖顶六边形、2+1 … 4+3 排布、hover/focus/click readout、空态 |
 | `frontend/src/components/HiveCanvas.tsx` | v5.1 HiveEditor honeycomb canvas：`buildFlow` / `ringSlots` 中心 coordinator 与任意 member 数（1–6 对称环，7+ 同点阵多圈）环绕、`HiveAgentNode`、`HiveInspector`、`AgentDossier` / `dossierStyle` / dossier state、ReactFlow `fitView`、CSS hover / focus spotlight、add member / empty state |
+| `frontend/src/components/SkillStudio.tsx` | v5.2 Skill Studio：Library 的新建 / 编辑 modal，Basics / Instructions / Files / Execution / Try it 五 tab；draft 校验、示例参数与试运行；skill bundle 文件编辑、execution 模式选择、handler 选择；v5.3 接入类型化预览 / Edit 切换与二进制上传 |
+| `frontend/src/components/SkillFilePreview.tsx` | v5.3 Skill 文件预览：Code（Prism + 行号）、JSON 校验格式化、CSV/TSV 数据表、XLSX 工作表、Markdown（GFM）、图片、二进制 hex 与空 / 错误说明；纯浏览器渲染 draft，不上传、不执行 |
+| `frontend/src/pages/Library.tsx` | Skills / Tools 列表、搜索 / 过滤与卡片；SkillStudio / ToolEditorModal 容器；v5.4 的 `HandlerPicker`、实现方式 radio cards、HTTP/Python/MCP 条件字段与 tool payload；skill 卡片的稳定标题 / 描述 / tags 预留区 |
+| `frontend/src/styles/pages-editors.css` | Skill Studio 样式（自第 1477 行起）与 Library 卡片；v5.4 的 780px Tools editor、implementation cards、handler picker（popover 搜索 / 键盘 / 40vh 列表）、contextual config / callout，以及 `.skill-card` 对齐与固定高度；沿用现有 token，不新增全局 elevation |
 | `frontend/src/pages/Hives.tsx` / `frontend/src/pages/HiveEditor.tsx` | Hives 卡片成员区与编辑器 Form snapshot 使用 `HiveComb`；HiveEditor 顶层 Canvas / Form editor 双视图、selected 与 `HiveCanvas` 接线、保存 / 校验 / 测试沿用原逻辑 |
 | `frontend/src/lib/format.ts` | `ACTIVE_RUN_STATUSES`（created, validating, queued, running, waiting_input, waiting_approval, paused, retrying）；Dashboard In flight 的状态清单 |
 | `docs/mockups/dashboard-proposed.html` | 用户批准的静态参照（与实现共享 6 档字号 / 3 档留白）；可用 Chrome 截图，不参与生产打包 |
@@ -369,6 +383,46 @@ AppShell
 
 - 早先的 Blueprint Console 配色阶段：`npm run build` 通过；Playwright 真 390×844 覆盖 9 个路由 × dark/light，均无水平溢出、0 console / page error；1440px desktop 同样 0 overflow。旧截图见 `blueprint-console-dashboard-*.png`、`blueprint-console-evaluations-*.png`。v3 只重验了 Dashboard / Hives / HiveEditor snapshot，不把旧的全站结果冒充为 v3 重跑。
 
+### 10.6 v5.2 · Skill Studio（2026-12-24）
+
+- `npm run build`（TypeScript + Vite）通过（1650 modules）；后端 `92 passed, 3 skipped`。一轮 Playwright 在 1440×1000 dark 下覆盖：新建 skill → Basics → Files 加入 `scripts/run.py` → Execution 选 Inline Python → Try it 填 JSON 参数 → 试运行成功 → 保存 → 重开 → 修改 → 保存 → 删除，0 console / page error。
+- **内置示例**：seed 新增 5 个 `category: examples` skill（1 个 Prompt-only 周报检查单、1 个 Inline Python 文本统计、3 个 Handler 示例）；名称以 `Example ·` 开头，Description 都含明确的 `Includes:` 内容清单，详见 [SKILLS.md](SKILLS.md#built-in-skills-20-examples)。截图为 [Examples Library](screenshots/skill-examples-library-1440-dark.png)。
+- **Skill Studio** 是 Library 页的 modal，`max-width: min(1120px, 100vw − 32px)`，标题 “Skill Studio” / “CAPABILITY STUDIO · NEW|EDIT”。顶部五 tab：**Basics / Instructions / Files / Execution / Try it**。默认新建只需 Basics + Instructions；文件、执行、试运行不干扰简单 skill。顶部 lead 文案说明 “一个 skill = discovery + playbook + optional files + optional runtime”。底部 sticky footer 显示状态（如 “Prompt only · 0 files · prompt only”），Cancel / Create skill / Save change。
+- **Basics** 分 “DISCOVERY SURFACE / What the agent sees first” 与 “METADATA / License / Compatibility / optional metadata rows”；字段：Name*、Slug、Category、Version、Description*（1024 字计数）、Tags、Allowed tools、License、Compatibility、Enabled；描述带 `what and when to use it` 的建议。字段均为既有 `Field`/`Input`/`Textarea` 配方，必填用原生的 `*`。
+- **Files** 是文件 rail + 编辑器：按 `scripts/`、`references/`、`assets/` 前缀显示 Script / Reference / Asset 徽标；可添加 / 删除路径、选文件、在等宽编辑区编辑；创建默认示例并提供 monospace 12px；文件内容属于 draft，不保存不会落盘。
+- **Execution** 三选一：**Prompt only**（默认，instructions）、**Inline Python**（scripts entrypoint + JSON Schema + timeout 1–30s）、**Backend handler**（从 `/skills/handlers` 读注册表选择；显示 handler 描述与 example）。handler 模式只允许选后端已注册 id，不允许在前端写 handler 源码；inline 代码位于 Files 中、由服务端做导入 / 内建 / 路径 / 体积校验。
+- **Try it**：先 Validate draft，再填示例 JSON Arguments（schema 来自当前 execution），Run draft → 显示成功 / 失败 Callout、mode、duration、result JSON 或 logs；校验问题与运行错误不只在 toast 中出现。保存前即可测试未保存的草稿。
+- **视觉与无障碍**：复用现有 design tokens，不新增全局阴影 / 渐变；编辑器使用现有 code token；tab 用 `role=tablist`、roving tabindex、键盘方向键；输入与按钮有可见 focus；modal 仍使用现有 Modal 的 focus trap；深色和浅色主题均以 Blueprint Console 色调显示。截图均为 1440×1000 dark：
+  - [`docs/screenshots/skill-studio-basics-1440-dark.png`](screenshots/skill-studio-basics-1440-dark.png)
+  - [`docs/screenshots/skill-studio-files-1440-dark.png`](screenshots/skill-studio-files-1440-dark.png)
+  - [`docs/screenshots/skill-studio-execution-1440-dark.png`](screenshots/skill-studio-execution-1440-dark.png)
+  - [`docs/screenshots/skill-studio-test-1440-dark.png`](screenshots/skill-studio-test-1440-dark.png)
+
+### 10.7 v5.3 · Skill 文件预览（2026-12-24）
+
+- `npm run build`（TypeScript + Vite）通过（1962 modules）；后端 `93 passed, 3 skipped`。Playwright 在 1440×1000 dark / light 与 390×844 下验证了 JSON、CSV、XLSX（双 sheet）、Markdown、Python、PNG、二进制 hex、无效 JSON fallback、上传以及 Preview ↔ Edit 切换，0 console / page error。另用 API 创建含 base64 XLSX 的临时 skill，重启服务器后重新打开，Files 仍显示工作表预览；随后删除临时 skill。
+- **Files 默认 Preview，Edit 显式切换**：预览表面位于文件 rail 右侧，使用独立滚动和等宽代码行号；文件头显示 路径 + 类型元信息 + “First row is header” 等局部控制。UI 不执行、不网络上传，只解析本地 draft 内容。
+- **类型覆盖**：Code = Prism syntax highlighting（Python / JS / TS / JSON / YAML / shell / HTML / CSS / SQL / C/C++ / Go / Rust 等）；JSON 校验 + pretty-print，坏 JSON 显示 parser 信息并回退 raw text；CSV / TSV = 数据表 + 列数 / 行数；XLSX = `read-excel-file` 浏览器解析 + sheet tabs；Markdown = `react-markdown` + `remark-gfm`，带 fenced code highlight；图片 inline data URL；未知二进制 hex view。
+- **二进制走 `SkillFile.encoding`**：`utf-8` 默认，二进制用 `base64`（XLSX / PNG 等）；浏览器 upload 自动探测 NUL / 非法 UTF-8 并设置 encoding，后端验证 base64 且保留 256 KiB 上限。这样保存 → reload → 重新预览不丢类型。
+- **截图**（1440 dark 为默认）：[XLSX](screenshots/skill-file-preview-xlsx-1440-dark.png)、[Markdown](screenshots/skill-file-preview-markdown-1440-dark.png)、[Python](screenshots/skill-file-preview-python-1440-dark.png)、[CSV](screenshots/skill-file-preview-csv-1440-dark.png)、[JSON](screenshots/skill-file-preview-json-1440-dark.png)；另含 [light Markdown](screenshots/skill-file-preview-markdown-1440-light.png)、[390 JSON](screenshots/skill-file-preview-json-390-dark.png)、[invalid JSON](screenshots/skill-file-preview-invalid-json-1440-light.png)。
+- **约定**：预览属于 Skill Studio 内的任务型阅读视图，不是新页面；仍受 Blueprint Console token 和 §7 reduced-motion 约束。类型专属颜色（例如 Markdown code highlight）只存在于预览内容区，不推广为界面装饰。实现见 [SKILLS.md](SKILLS.md#file-previews)。
+
+### 10.8 v5.4 · Tools 实现方式编辑器 / Library 稳定布局（2026-12-24）
+
+- **构建与测试**：`npm run build`（TypeScript + Vite）通过；后端 `96 passed, 3 skipped`（新增 `test_builtin_handler_catalog_lists_trusted_runtime_handlers`、`test_python_tool_runs_in_the_guarded_sandbox_and_can_be_tested`、`test_tool_implementation_validation_reports_contextual_errors`）。
+- **实现方式 UI**：Builtin 的 `HandlerPicker` 从真实 `/tools/handlers` 读到 12 个 handler；搜 “summarize” 得 `data.analyze` + `text.summarize`，选中并保存后 tool 的 `implementation_type=builtin`、`handler=text.summarize`。HTTP 显示 5 个字段；Python 显示源码 + callout；MCP 无 server 时 Discover disabled + info callout。0 console / page error；`/api/v1/tools/handlers` 老进程 404 已确认为未重启而非路由，重启后 200。
+- **稳定高度**：在 1440×1000 dark 和 light 测 builtin / HTTP / Python / MCP：modal 高度均 780px；Skill Studio 的 basics / instructions / files / execution / test 也均 780px。390×844 下 modal 358px 宽、780px 高，实现卡片收 1 列；无横向溢出（scrollW=390）。Files（skill）内部滚动实测 client=507px。
+- **Skills 卡片对齐**：17 张卡在 1440 下高度均 336.1px；`.agent-card-desc` top 均 87.5、`.agent-card-tags` top 均 134.1、`.cap-excerpt` top 均 195.1、footer top 均 278.1。修复点是为 1/2 行 title 预留两行（h3 行高 1.35 ×2）与给描述固定 `1.55em × 2` 高度；tags 仍有 `min-height:50px`，instructions 缺席时渲染 `No playbook yet — open this skill to add instructions.`，不再 shimmer；不对按钮加 second row 或新 icon。
+- **QA 产物**：`.tmp/tools_ui_qa.py` → `report.json`；`.tmp/tools_ui_qa_theme.py` → `theme_mobile_report.json`（light、390）。另经 UI 新建一个 builtin 临时 tool（`tol_2412e1b136`）→ toast + 卡片出现 → API DELETE → 恢复 6 tools；0 page error。
+- **Screenshots（v5.4）**：
+  - [`docs/screenshots/tools-editor-builtin-1440-dark.png`](screenshots/tools-editor-builtin-1440-dark.png)
+  - [`docs/screenshots/tools-editor-handler-picker-1440-dark.png`](screenshots/tools-editor-handler-picker-1440-dark.png)
+  - [`docs/screenshots/tools-editor-http-1440-dark.png`](screenshots/tools-editor-http-1440-dark.png)
+  - [`docs/screenshots/tools-editor-python-1440-dark.png`](screenshots/tools-editor-python-1440-dark.png)
+  - [`docs/screenshots/tools-editor-mcp-1440-dark.png`](screenshots/tools-editor-mcp-1440-dark.png)
+  - [`docs/screenshots/tools-editor-handler-picker-390-dark.png`](screenshots/tools-editor-handler-picker-390-dark.png)
+  - [`docs/screenshots/library-skills-aligned-1440-dark.png`](screenshots/library-skills-aligned-1440-dark.png)
+
 ## 11. v3 批准改动清单（对应用户四项）
 
 1. **Hero 标题必须两行**：`Brief the work.` / `Watch it move.` 之间固定 `<br aria-hidden />`；40px（<=760 为 28px），1440 与 390 实测均为 2 行。hero 只保留 `View all runs`，移除原来的启动按钮与统计 meta。
@@ -403,3 +457,32 @@ AppShell
 2. **修复矩形光圈、调轻虚化**：玻璃 `backdrop-filter: blur(18px) saturate(1.35)` 从被 `clip-path` 裁切的 button 移到 `::before` 裁切层，避免 Chromium 画出矩形 backdrop 轮廓；其他 node 的虚化从 `opacity .24 / blur 2.6px / saturate .55 / scale .97` 调轻为 `.4 / 1.4px / .72 / .985`。焦点环、选中状态与触屏隔离保持不变。
 3. **修复 7+ 节点蜂巢排版**：不再用 `×2.05` 椭圆轨道；超过 6 个 peer 后继续使用同一尖顶六边形 `dx=156 / dy=91 / vertical=180.5` 点阵的 ring2（12 格）、ring3（18 格）…，不足整圈时镜像、对称地取顶部 / 底部 + 成对侧格。3–26 节点回归检查通过（每档最小中心距 / 节点宽 .885–.877，无重叠，0 console / page error）。
 4. **文档与截图同步**：§1 原则、§3.6、§6 表格、§6.2、§7、§8、§8.2、§9、§10.4、§12 / §13 的历史标注与本节；`mission-control-hive-hover-{dark,light}.png` 更新为 v5.1 带 dossier 的截图，并新增 `mission-control-hive-canvas-10-dark.png` / `mission-control-hive-canvas-19-dark.png` 记录多圈蜂巢。
+
+## 15. v5.2 改动清单 · Skill Studio
+
+1. **Skill 从“说明文本”升级成能力包**：Skill 现在拥有 discovery 元数据（name / description / license / compatibility / metadata / allowed_tools）、instructions、`files`（scripts / references / assets）与 `execution`（instructions / inline / handler）。页面编辑的是同名 Agent Skills 形态的 bundle，落盘为 `SKILL.md` frontmatter + body 与可选 sidecar 文件；未保存草稿也可 Validate / Try it。
+2. **Skill Studio 五 tab**：用一条 tab rail 把“简单 skill”和“复杂 skill”分开：Basics / Instructions 是任何 skill 的最短路径；Files 给脚本与资料；Execution 给 prompt-only / inline / handler 三档；Try it 给 schema-aware 试运行。整个 editor 是 Library 的 modal，不改旧页面的布局层级。
+3. **可执行能力接入 Agent runtime**：可执行 skill 以 `skill__<slug>` 合成工具提供给 native 与 Deep Agents；输入按 skill `input_schema` 校验；调用创建 `tool` Step 并受 Run gate 约束；结果以 JSON 回给模型（修复了把 `{result}` 当 `output` 读取为 `null` 的问题）。`allowed_tools` 只作为 Agent Skills 的兼容元数据，不绕过平台 ToolRuntime。
+4. **安全默认**：默认仍是 prompt-only；inline Python 在子进程中运行，只有白名单 imports / builtins、无文件 / 网络 / 子进程，超时与内存限制；复杂可信逻辑走后端 `@skill_handler` 注册并由页面选择。文件路径限制在三个子目录内，不能逃逸 / 覆盖任意路径。
+5. **截图**：`docs/screenshots/skill-studio-{basics,files,execution,test}-1440-dark.png`；实现与验证细节见 [SKILLS.md](SKILLS.md)。
+
+## 16. v5.3 改动清单 · Skill 文件预览
+
+1. **Files tab 改为类型化阅读**：选中文件先看 Preview，不再先看到 textarea；Edit 只在 UTF-8 文本时显示，二进制没有伪编辑入口。代码带行号，JSON 可校验 / 格式化，CSV 与 XLSX 成为可读数据表，Markdown 渲染为文档，图片 inline，未知二进制以 hex 检查。
+2. **新增 `SkillFilePreview.tsx`**：Prism `Highlight`（dark / light theme）、`react-markdown` + `remark-gfm`、`papaparse`、`read-excel-file/browser`；数据表只渲染前 200 行并给 footnote；Markdown 的 raw HTML 默认不解析。新增依赖：`prism-react-renderer`、`react-markdown`、`remark-gfm`、`papaparse`、`read-excel-file` 与 `@types/papaparse`。
+3. **二进制资产可保存**：`SkillFile.encoding = "utf-8" | "base64"`；filesystem 解码写真实 bytes、load 时重新编码；`read-excel-file` 通过 `Uint8Array` 读取。
+4. **验证与文档同步**：后端 93 passed, 3 skipped；前端 build 通过；Playwright 实测 8 类渲染 / fallback / upload / 切换 / light / 390；截图与 [SKILLS.md](SKILLS.md#file-previews)、README 同步。
+
+## 17. v5.4 改动清单 · Tools 实现方式编辑器 / Library 稳定布局
+
+1. **Tools 不再只有 JSON config**：`ToolEditorModal` 用 4 张 implementation card（Builtin / HTTP request / Python / MCP）替代原来的实现方式 select + 手输 handler input；每张卡片有说明、图标、`is-active`、`aria-checked` 与焦点环，桌面 4 列、窄屏收 2/1 列。`config` 的常见路径由专用字段生成，无需记住后端 keys。
+2. **Builtin 从 handler 注册表选**：新增可搜索 `HandlerPicker`（`/tools/handlers`）— 搜索 name / id / group / description / arguments，展示描述和参数，键盘导航，loading / error / no-match 空态；handler 不可自由手输。后端 catalog 返回 12 个可信 handler；Python 也纳入 guarded inline sandbox（`implementation_type=python`，运行器与 skill inline 同级检查，权限 / 审批 / 测试走原 ToolRuntime）。
+3. **上下文配置替代通用 JSON**：HTTP = URL/Method/Headers/Query/Body；Python = 源码 + 安全 callout；MCP = Server/Remote tool/Discover + 无 server 文案。输入错误在 modal 内就地提示，不依赖 toast。
+4. **高度不跳动**：Tools modal 与 Skill Studio 一样固定高度（780px 上限，内部 body 滚动，sticky footer）；`SkillStudio` 的 5 个 tab 高度恒定。Skill 卡片在 1440 下等高 336.1px，title / description 各预留两行，tags 固定 50px，Instructions 空的卡片 also 保留 `.cap-excerpt` 文案，避免网格高度锯齿。
+5. **验证 / 证据**：构建通过、后端 96 passed / 3 skipped；Playwright dark + light + 390 左右无溢出、0 console/page error；v5.4 截图列在 §10.8，Tools 设计说明在 §6.3；[README](../README.md) 的能力清单已同步。
+
+## 18. v5.5 快速修复 · Quick launch More options
+
+1. **补齐未接管的原生按钮样式**：`.more-toggle` 原先没有 CSS，在 Chrome 下呈系统灰底、2px outset 的默认按钮。现在两类 modal 共用同一条全宽虚线 disclosure 行：左侧 chevron + 12px 文案、`--field` 半透明底、9px 圆角；hover / `aria-expanded=true` 时边框转实线、背景为 `primary-softer`、文字提亮，chevron 旋转 180°。保留原有 `More options — title and input JSON` 文案与展开内容。
+2. **展开层级**：`.more-toggle + .form-grid { margin-top: 10px }`，Run title / Input JSON 继续走双列 `form-grid`（窄屏单列）。`RunLauncher` 补上 `aria-controls="launcher-more-options"` 对应的 `id`，供辅助技术关联。
+3. **验证 / 证据**：`npm run build` 通过；dark / light 两种主题下 1440 无横向溢出、body 无内部溢出、0 console/page error；截图 `docs/screenshots/quick-launch-more-options-1440-{dark,light}.png`。[TestRunDialog](../frontend/src/components/TestRunDialog.tsx) 的同一 `.more-toggle` 控件一并获得样式。

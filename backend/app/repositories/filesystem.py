@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import base64
+import binascii
 import json
 import logging
 import os
@@ -22,6 +24,7 @@ from app.domain.models import (
     Tool,
     Workflow,
 )
+from app.runtime.skill_runtime import MAX_FILE_BYTES, SKILL_FILE_ROOTS, normalize_skill_path
 
 logger = logging.getLogger("nexus.repo")
 M = TypeVar("M", bound=BaseModel)
@@ -48,11 +51,78 @@ VERSIONED = {"agents", "workflows", "hives"}
 # Skills use a semantic string version; schedules/templates are unversioned.
 
 
-def _atomic_write(path: Path, text: str) -> None:
+def _atomic_write_bytes(path: Path, payload: bytes) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
-    tmp.write_text(text, encoding="utf-8")
+    tmp.write_bytes(payload)
     os.replace(tmp, path)
+
+
+def _atomic_write(path: Path, text: str) -> None:
+    _atomic_write_bytes(path, text.encode("utf-8"))
+
+
+def _skill_file_bytes(item: dict[str, Any], safe_path: str) -> tuple[bytes, str]:
+    """Decode a skill file payload without losing binary asset bytes."""
+    encoding = str(item.get("encoding") or "utf-8")
+    content = str(item.get("content") or "")
+    if encoding == "utf-8":
+        return content.encode("utf-8"), encoding
+    if encoding != "base64":
+        raise AppError(
+            "validation_error",
+            f"Skill file '{safe_path}': encoding must be 'utf-8' or 'base64'",
+            422,
+        )
+    if safe_path.startswith("scripts/"):
+        raise AppError(
+            "validation_error",
+            f"Skill file '{safe_path}': Python scripts must be UTF-8 text",
+            422,
+        )
+    try:
+        raw = base64.b64decode(content, validate=True)
+    except (binascii.Error, ValueError) as exc:
+        raise AppError(
+            "validation_error",
+            f"Skill file '{safe_path}': invalid base64 content",
+            422,
+        ) from exc
+    if len(raw) > MAX_FILE_BYTES:
+        raise AppError(
+            "validation_error",
+            f"Skill file '{safe_path}' exceeds the {MAX_FILE_BYTES // 1024} KB per-file limit.",
+            422,
+        )
+    return raw, encoding
+
+
+def _split_skill_markdown(text: str) -> tuple[dict[str, Any], str]:
+    """Split an Agent Skills SKILL.md into its YAML frontmatter and body."""
+    if not text.startswith("---"):
+        return {}, text
+    lines = text.splitlines()
+    if not lines or lines[0].strip() != "---":
+        return {}, text
+    end = next((idx for idx in range(1, len(lines)) if lines[idx].strip() == "---"), None)
+    if end is None:
+        return {}, text
+    try:
+        meta = yaml.safe_load("\n".join(lines[1:end])) or {}
+    except yaml.YAMLError:
+        return {}, text
+    if not isinstance(meta, dict):
+        return {}, text
+    return meta, "\n".join(lines[end + 1:]).lstrip("\n")
+
+
+def _skill_sidecar_paths(folder: Path) -> list[Path]:
+    paths: list[Path] = []
+    for root in SKILL_FILE_ROOTS:
+        base = folder / root
+        if base.is_dir():
+            paths.extend(p for p in base.rglob("*") if p.is_file())
+    return sorted(paths)
 
 
 class FilesystemDefinitionStore:
@@ -84,15 +154,95 @@ class FilesystemDefinitionStore:
             return []
         return [p for p in folder.rglob("*.yaml") if p.is_file() and not p.name.startswith(".")]
 
+    @staticmethod
+    def _normalize_skill_payload(data: dict[str, Any]) -> None:
+        """Normalise and bounds-check file paths before they ever touch disk."""
+        files = data.get("files")
+        if files is not None:
+            if not isinstance(files, list):
+                raise AppError("validation_error", "Skill files must be a list", 422)
+            normalized: list[dict[str, Any]] = []
+            seen: set[str] = set()
+            for index, item in enumerate(files):
+                if isinstance(item, BaseModel):
+                    item = item.model_dump()
+                if not isinstance(item, dict):
+                    raise AppError("validation_error", f"Skill file #{index + 1} is invalid", 422)
+                try:
+                    safe_path = normalize_skill_path(str(item.get("path") or ""))
+                except ValueError as exc:
+                    raise AppError("validation_error", f"Skill file '{item.get('path', '')}': {exc}", 422) from exc
+                if safe_path in seen:
+                    raise AppError("validation_error", f"Duplicate skill file path: {safe_path}", 422)
+                seen.add(safe_path)
+                encoding = str(item.get("encoding") or "utf-8")
+                if encoding not in ("utf-8", "base64"):
+                    raise AppError(
+                        "validation_error",
+                        f"Skill file '{safe_path}': encoding must be 'utf-8' or 'base64'",
+                        422,
+                    )
+                normalized.append(
+                    {
+                        **item,
+                        "path": safe_path,
+                        "content": str(item.get("content") or ""),
+                        "encoding": encoding,
+                    }
+                )
+            data["files"] = normalized
+        execution = data.get("execution")
+        if isinstance(execution, dict) and execution.get("entrypoint"):
+            try:
+                execution["entrypoint"] = normalize_skill_path(str(execution["entrypoint"]))
+            except ValueError as exc:
+                raise AppError("validation_error", f"Skill entrypoint: {exc}", 422) from exc
+
     def _load(self, kind: str, path: Path) -> BaseModel | None:
         try:
             raw = yaml.safe_load(path.read_text(encoding="utf-8"))
             if not isinstance(raw, dict):
                 return None
             if kind == "skills":
+                folder = path.parent
                 md = path.parent / "SKILL.md"
-                if md.exists() and not raw.get("instructions"):
-                    raw["instructions"] = md.read_text(encoding="utf-8")
+                if md.exists():
+                    meta, body = _split_skill_markdown(md.read_text(encoding="utf-8"))
+                    if meta:
+                        # An Agent Skills SKILL.md is authoritative for the
+                        # playbook and standard frontmatter fields.
+                        raw["instructions"] = body
+                        for key in ("license", "compatibility"):
+                            if not raw.get(key) and meta.get(key):
+                                raw[key] = str(meta[key]) if meta[key] is not None else ""
+                        if not raw.get("metadata") and isinstance(meta.get("metadata"), dict):
+                            raw["metadata"] = {str(k): str(v) for k, v in meta["metadata"].items()}
+                        if not raw.get("allowed_tools") and isinstance(meta.get("allowed-tools"), str):
+                            raw["allowed_tools"] = meta["allowed-tools"].split()
+                    elif not raw.get("instructions"):
+                        raw["instructions"] = body
+                files: list[dict[str, str]] = []
+                for file_path in _skill_sidecar_paths(folder):
+                    try:
+                        payload = file_path.read_bytes()
+                    except OSError:
+                        continue
+                    relative = file_path.relative_to(folder).as_posix()
+                    try:
+                        if b"\x00" in payload:
+                            raise UnicodeError("binary asset")
+                        content = payload.decode("utf-8")
+                    except UnicodeError:
+                        files.append(
+                            {
+                                "path": relative,
+                                "content": base64.b64encode(payload).decode("ascii"),
+                                "encoding": "base64",
+                            }
+                        )
+                    else:
+                        files.append({"path": relative, "content": content, "encoding": "utf-8"})
+                raw["files"] = files
             model = KINDS[kind].model_validate(raw)
             if kind == "templates" and not model.id:
                 model.id = new_id("tpl")
@@ -160,6 +310,7 @@ class FilesystemDefinitionStore:
         now = utcnow()
         if kind == "skills":
             raw.setdefault("version", "1.0.0")
+            self._normalize_skill_payload(raw)
         elif kind in VERSIONED:
             raw["version"] = 1
         if kind != "skills":
@@ -191,6 +342,8 @@ class FilesystemDefinitionStore:
             merged["version"] = int(getattr(existing, "version", 1)) + 1
         elif kind == "skills":
             merged["version"] = merged.get("version") or getattr(existing, "version", "1.0.0")
+        if kind == "skills":
+            self._normalize_skill_payload(merged)
         model = KINDS[kind].model_validate(merged)
         self._ensure_unique(kind, model.model_dump(), exclude_id=existing.id)
         previous = self._path_for(kind, existing)
@@ -250,22 +403,68 @@ class FilesystemDefinitionStore:
 
     # ── writes ───────────────────────────────────────────────────────────
 
+    def _write_skill_bundle(self, path: Path, data: dict[str, Any]) -> None:
+        """Write an Agent Skills directory: SKILL.md + references/scripts/assets."""
+        folder = path.parent
+        folder.mkdir(parents=True, exist_ok=True)
+        files = data.pop("files", None) or []
+        wanted: set[str] = set()
+        for item in files:
+            safe_path = normalize_skill_path(str(item.get("path") or ""))
+            wanted.add(safe_path)
+            target = folder / safe_path
+            if not target.resolve().is_relative_to(folder.resolve()):
+                raise AppError("validation_error", f"Skill file escapes its folder: {safe_path}", 422)
+            if target.is_symlink():
+                target.unlink()
+            raw, encoding = _skill_file_bytes(item, safe_path)
+            if encoding == "base64":
+                _atomic_write_bytes(target, raw)
+            else:
+                _atomic_write(target, raw.decode("utf-8"))
+
+        # Prune files removed in the editor, then empty folders left behind.
+        for existing in _skill_sidecar_paths(folder):
+            if existing.relative_to(folder).as_posix() not in wanted:
+                existing.unlink()
+        for root in SKILL_FILE_ROOTS:
+            base = folder / root
+            if base.is_dir():
+                for empty in sorted((d for d in base.rglob("*") if d.is_dir()), key=lambda d: len(d.parts), reverse=True):
+                    try:
+                        empty.rmdir()
+                    except OSError:
+                        pass
+
+        frontmatter: dict[str, Any] = {
+            "name": data.get("slug") or "",
+            "description": data.get("description") or "",
+        }
+        for key in ("license", "compatibility"):
+            if data.get(key):
+                frontmatter[key] = data[key]
+        if data.get("metadata"):
+            frontmatter["metadata"] = data["metadata"]
+        allowed_tools = data.get("allowed_tools") or []
+        if allowed_tools:
+            frontmatter["allowed-tools"] = " ".join(str(tool) for tool in allowed_tools)
+        instructions = str(data.get("instructions") or "")
+        body = f"\n{instructions.rstrip()}\n" if instructions.strip() else ""
+        markdown = "---\n" + yaml.safe_dump(frontmatter, sort_keys=False, allow_unicode=True, width=120) + "---\n" + body
+        _atomic_write(folder / "SKILL.md", markdown)
+
     def _write(self, kind: str, model: BaseModel, previous_path: Path | None) -> None:
         path = self._path_for(kind, model)
         data = model.model_dump(mode="json")
         if kind == "skills":
-            instructions = data.pop("instructions", "") or ""
-            data["instructions"] = instructions  # kept in yaml as well for portability
-            header = f"# {data.get('name', '')}\n\n{instructions}\n"
-            _atomic_write(path.parent / "SKILL.md", header)
-            data["instructions"] = instructions
+            self._write_skill_bundle(path, data)
         if previous_path and previous_path.resolve() != path.resolve() and previous_path.exists():
-            previous_path.unlink()
             if kind == "skills":
-                try:
-                    previous_path.parent.rmdir()
-                except OSError:
-                    pass
+                old_folder = previous_path.parent
+                if old_folder.resolve().is_relative_to((self.root / "skills").resolve()):
+                    shutil.rmtree(old_folder, ignore_errors=True)
+            else:
+                previous_path.unlink()
         _atomic_write(path, yaml.safe_dump(data, sort_keys=False, allow_unicode=True, width=100))
 
     # ── misc ─────────────────────────────────────────────────────────────

@@ -105,6 +105,22 @@ export interface Agent extends AgentInput {
 
 /* ------------------------------------------------------------------- skills */
 
+export type SkillExecutionMode = 'instructions' | 'inline' | 'handler';
+
+export interface SkillFile {
+  path: string;
+  content: string;
+  encoding?: 'utf-8' | 'base64';
+}
+
+export interface SkillExecution {
+  mode: SkillExecutionMode;
+  entrypoint?: string;
+  handler?: string;
+  input_schema?: JsonObject;
+  timeout_seconds?: number;
+}
+
 export interface SkillInput {
   slug?: string;
   name: string;
@@ -117,6 +133,13 @@ export interface SkillInput {
   references?: Array<Record<string, unknown>>;
   scripts?: string[];
   compatible_agent_types?: string[];
+  /** Agent Skills package files, relative to the skill folder. */
+  files?: SkillFile[];
+  license?: string;
+  compatibility?: string;
+  metadata?: Record<string, string>;
+  allowed_tools?: string[];
+  execution?: SkillExecution;
   enabled?: boolean;
 }
 
@@ -124,6 +147,24 @@ export interface Skill extends SkillInput {
   id: string;
   created_at?: string;
   updated_at?: string;
+}
+
+export interface SkillHandler {
+  id: string;
+  label: string;
+  description?: string;
+  input_schema?: JsonObject;
+  example?: JsonObject;
+}
+
+export interface SkillRunResult {
+  ok: boolean;
+  mode?: SkillExecutionMode | string;
+  duration_ms?: number;
+  result?: unknown;
+  logs?: string;
+  error?: string;
+  code?: string;
 }
 
 /* -------------------------------------------------------------------- tools */
@@ -160,6 +201,47 @@ export interface ToolTestResponse {
   message?: string;
   permission?: string;
   tool?: { id?: string; name?: string; slug?: string };
+}
+
+/** A trusted handler shipped with the backend tool runtime. */
+export interface ToolHandler {
+  name: string;
+  label: string;
+  group: string;
+  description: string;
+  arguments: string[];
+}
+
+/** A discovered remote tool from an MCP server. */
+export interface McpDiscoveredTool {
+  name: string;
+  title?: string;
+  description?: string;
+  input_schema?: JsonObject | null;
+  output_schema?: JsonObject | null;
+}
+
+export interface McpDiscoveryResponse {
+  server_id: string;
+  server_name: string;
+  tools: McpDiscoveredTool[];
+  count: number;
+}
+
+/** The public shape of a registered MCP server. */
+export interface McpServer {
+  id: string;
+  name: string;
+  description?: string;
+  transport?: string;
+  command?: string;
+  args?: string[];
+  env_refs?: Record<string, string>;
+  url?: string;
+  auth_token_env?: string | null;
+  enabled?: boolean;
+  created_at?: string;
+  updated_at?: string;
 }
 
 /* ---------------------------------------------------------------- workflows */

@@ -148,6 +148,29 @@ The optional `.[deepagents]` extra is required; a missing dependency produces
 an actionable `deep_agents_unavailable` error instead of silently changing
 harnesses.
 
+### Skill runtime — from playbooks to executable capabilities
+
+Skills follow the Agent Skills package shape (front matter + `SKILL.md`,
+optional `scripts/`, `references/`, `assets/`), but Nexus adds an explicit
+execution boundary. `SkillRuntime` owns validation, draft/saved test calls,
+inline sandbox execution and the trusted handler registry. `execution.mode`
+is `instructions` (prompt-only), `inline` (Python in a limited subprocess) or
+`handler` (a reviewed server function from `GET /skills/handlers`). The full
+design, security model and market comparison are in
+[SKILLS.md](SKILLS.md).
+Skill Studio previews bundle files in the browser (syntax-highlighted code,
+Markdown, JSON, CSV, XLSX, images and a binary hex view) before saving; a
+`SkillFile` carries `encoding: "utf-8" | "base64"` for that round-trip.
+
+`AgentExecutor` keeps the prompt-only path and also exposes enabled executable
+skills to the model as synthetic `skill__<slug>` tools with the skill's
+`input_schema`. The native loop and the Deep Agents bridge send those calls
+through the same runtime. `SkillRuntime.run_for_agent` runs the gate, records
+a `tool` Step beneath the agent Step (input `{skill, arguments}`, output
+`{result}`), and returns a JSON result that the model can consume. Skill
+`allowed_tools` is compatibility metadata only — the platform's agent/tool
+allowlist and `ToolRuntime` approval policy remain authoritative.
+
 Before a native Agent Run finishes, `AgentExecutor` can recall namespaced
 cross-Run memory (`MemoryService`, within a character budget), validate the
 output against an optional `quality_gate` and retry with feedback up to its

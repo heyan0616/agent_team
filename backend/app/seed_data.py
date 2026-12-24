@@ -7,6 +7,7 @@ about being offline in prompts and UI copy.
 """
 from __future__ import annotations
 
+import json
 from typing import Any
 
 
@@ -190,6 +191,279 @@ def skills_seed() -> list[dict[str, Any]]:
               "Convert a plan into owners, milestones, and operating checkpoints.",
               "# Operations playbook\n\nMilestones, RACI-lite owners, dependencies, launch checklist, and a simple review cadence. "
               "Flag decisions that need human approval.\n", ["operations", "planning"], ["operations"]),
+        *example_skills_seed(),
+    ]
+
+
+def example_skills_seed() -> list[dict[str, Any]]:
+    """Reference skills that exercise every Skills 2.0 surface.
+
+    Their descriptions are deliberately explicit about what each example
+    contains, so Skill Studio users can tell a prompt-only playbook from a
+    file bundle and an executable skill at a glance.
+    """
+    text_schema = {
+        "type": "object",
+        "properties": {
+            "text": {"type": "string", "description": "Text to measure", "minLength": 1},
+        },
+        "required": ["text"],
+        "additionalProperties": False,
+    }
+    keyword_schema = {
+        "type": "object",
+        "properties": {
+            "text": {"type": "string", "description": "Text to analyse", "minLength": 1},
+            "top_n": {"type": "integer", "default": 5, "minimum": 1, "maximum": 20},
+        },
+        "required": ["text"],
+    }
+    outline_schema = {
+        "type": "object",
+        "properties": {
+            "markdown": {"type": "string", "description": "Markdown document", "minLength": 1},
+            "max_items": {"type": "integer", "default": 30, "minimum": 1, "maximum": 200},
+        },
+        "required": ["markdown"],
+    }
+    csv_schema = {
+        "type": "object",
+        "properties": {
+            "csv": {"type": "string", "description": "CSV text with a header row", "minLength": 1},
+            "delimiter": {"type": "string", "default": ",", "minLength": 1, "maxLength": 1},
+        },
+        "required": ["csv"],
+    }
+
+    inline_source = '''"""Small deterministic text statistics for the built-in Skills 2.0 example."""
+
+
+def run(args):
+    text = str(args.get("text") or "")
+    words = text.split()
+    sentences = [
+        part.strip()
+        for part in text.replace("!", ".").replace("?", ".").split(".")
+        if part.strip()
+    ]
+    average = (
+        sum(len(word.strip(".,;:!?")) for word in words) / len(words)
+        if words
+        else 0
+    )
+    return {
+        "characters": len(text),
+        "words": len(words),
+        "sentences": len(sentences),
+        "average_word_length": round(average, 1),
+        "preview": text[:80],
+    }
+'''
+
+    inline_guide = """# Inline Python example — text stats
+
+`scripts/run.py` runs inside Nexus's bounded Python sandbox.
+
+- Input: `{"text": "..."}`.
+- Returns: `characters`, `words`, `sentences`, `average_word_length` and a
+  short `preview`.
+- No filesystem, network, subprocesses or third-party packages. Only a small
+  allowlist of pure-Python imports is available.
+- If a task needs external data or richer logic, bind a trusted backend
+  handler instead.
+
+Run it from Skill Studio → Try it with `assets/sample-input.json`.
+"""
+    keyword_guide = """# Handler example — text.keyword_frequency
+
+This skill has no inline code. Execution is delegated to the reviewed backend
+handler `text.keyword_frequency`.
+
+- `text` (string, required): the passage to inspect.
+- `top_n` (integer, 1–20, default 5): how many terms to return.
+- Returns `total_terms`, `unique_terms` and `top_terms` with counts.
+
+Try it from Skill Studio → Try it with `assets/sample-input.json`.
+"""
+    outline_guide = """# Handler example — text.markdown_outline
+
+Execution is delegated to the reviewed backend handler
+`text.markdown_outline`.
+
+- `markdown` (string, required): a Markdown document.
+- `max_items` (integer, 1–200, default 30): maximum headings to return.
+- Returns `count` and `items` with `level`, `title` and `line`.
+
+Try it from Skill Studio → Try it with `assets/sample-input.json`.
+"""
+    csv_guide = """# Handler example — data.csv_profile
+
+Execution is delegated to the reviewed backend handler `data.csv_profile`.
+
+- `csv` (string, required): CSV text with a header row.
+- `delimiter` (one character, default `,`).
+- Returns row count, column names and missing-cell counts per column.
+
+`assets/sample.csv` is readable sample data; paste its contents into the `csv`
+argument. `assets/sample-input.json` is ready to paste into Try it as-is.
+"""
+
+    text_sample = json.dumps(
+        {"text": "Honeybees turn nectar into honey and repeat the journey to the hive."}, indent=2
+    )
+    keyword_sample = json.dumps(
+        {"text": "Agents plan, act and check their work.", "top_n": 5}, indent=2
+    )
+    outline_sample = json.dumps(
+        {"markdown": "# Launch brief\n\n## Audience\n\n## Channels", "max_items": 30}, indent=2
+    )
+    csv_text = "name,role,team\nAda,Lead,Research\nLin,Reviewer,\nBo,Analyst,Data\n"
+    csv_sample = json.dumps({"csv": csv_text, "delimiter": ","}, indent=2)
+
+    def example(slug: str, name: str, description: str, instructions: str,
+                tags: list[str], files: list[dict[str, str]],
+                execution: dict[str, Any]) -> dict[str, Any]:
+        return {
+            "slug": slug,
+            "name": name,
+            "description": description,
+            "category": "examples",
+            "version": "1.0.0",
+            "tags": ["example", *tags],
+            "instructions": instructions,
+            "files": files,
+            "license": "MIT",
+            "compatibility": "Nexus Skills 2.0",
+            "metadata": {
+                "example": "built-in",
+                "mode": str(execution.get("mode") or "instructions"),
+            },
+            "execution": execution,
+            "enabled": True,
+        }
+
+    return [
+        example(
+            "example-prompt-only-weekly-review",
+            "Example · Weekly Review (Prompt)",
+            "Example · Prompt-only — weekly review. Turns a week of notes into a short, action-oriented operating review. "
+            "Includes: discovery metadata and instructions only; no files and no code. "
+            "Use when asked for a weekly review or to turn updates into priorities.",
+            "# Weekly review — example prompt-only skill\n\n"
+            "Turn the supplied week of notes into a concise operating review.\n\n"
+            "1. **Outcomes** — pick at most three results that mattered; cite evidence from the notes.\n"
+            "2. **Misses** — name what did not land, the likely cause, and who owns the follow-up.\n"
+            "3. **Signals** — list two to five facts or quotes worth watching next week.\n"
+            "4. **Next week** — choose three highest-leverage actions, each with an owner and due date.\n"
+            "5. **Decision needed** — surface any choice that needs a human.\n\n"
+            "Keep it under 250 words. Separate facts from assumptions and do not invent data.\n",
+            ["prompt-only", "review"],
+            [],
+            {"mode": "instructions", "timeout_seconds": 5},
+        ),
+        example(
+            "example-inline-text-stats",
+            "Example · Text Stats (Inline)",
+            "Example · Inline Python — text stats. Counts characters, words, sentences and average word length for a passage. "
+            "Includes: scripts/run.py (sandboxed transform), references/guide.md, assets/sample-input.json, "
+            "a typed JSON input_schema and metadata. Use for small deterministic text analysis.",
+            "# Text stats — example inline skill\n\n"
+            "Use this skill for a fast, deterministic read on a passage.\n\n"
+            "- Send the original text as `text` to `skill__example-inline-text-stats`.\n"
+            "- Report the returned counts accurately; do not treat the short preview as a summary.\n"
+            "- Need meaning or recommendations? Do that in your answer; this sandbox only counts.\n\n"
+            "The runnable code is `scripts/run.py`. Author notes and a sample input are in "
+            "`references/guide.md` and `assets/sample-input.json`.\n",
+            ["inline", "python", "text"],
+            [
+                {"path": "scripts/run.py", "content": inline_source},
+                {"path": "references/guide.md", "content": inline_guide},
+                {"path": "assets/sample-input.json", "content": text_sample},
+            ],
+            {
+                "mode": "inline",
+                "entrypoint": "scripts/run.py",
+                "input_schema": text_schema,
+                "timeout_seconds": 5,
+            },
+        ),
+        example(
+            "example-handler-keyword-frequency",
+            "Example · Keyword Frequency (Handler)",
+            "Example · Handler — keyword frequency. Finds the most frequent terms in a passage with the trusted "
+            "text.keyword_frequency handler. Includes: handler binding, input schema, references/guide.md, "
+            "assets/sample-input.json and metadata. Use for quick keyword analysis.",
+            "# Keyword frequency — example handler skill\n\n"
+            "Use this skill when the user wants a quick view of the most frequent words in a passage.\n\n"
+            "- Call `skill__example-handler-keyword-frequency` with `text` (required) and optional "
+            "`top_n` (1–20; default 5).\n"
+            "- Treat frequency as an editorial signal, not a measure of importance.\n"
+            "- Explain the top terms briefly and point out obvious stop words or names when relevant.\n\n"
+            "The logic lives in the trusted backend handler `text.keyword_frequency`. See "
+            "`references/guide.md` for the contract and `assets/sample-input.json` for a runnable example.\n",
+            ["handler", "text", "keywords"],
+            [
+                {"path": "references/guide.md", "content": keyword_guide},
+                {"path": "assets/sample-input.json", "content": keyword_sample},
+            ],
+            {
+                "mode": "handler",
+                "handler": "text.keyword_frequency",
+                "input_schema": keyword_schema,
+                "timeout_seconds": 5,
+            },
+        ),
+        example(
+            "example-handler-markdown-outline",
+            "Example · Markdown Outline (Handler)",
+            "Example · Handler — markdown outline. Extracts headings from Markdown with the trusted text.markdown_outline "
+            "handler. Includes: handler binding, input schema, references/guide.md, assets/sample-input.json and metadata. "
+            "Use when turning notes or documentation into an outline.",
+            "# Markdown outline — example handler skill\n\n"
+            "Use this skill when the user wants a structured outline from Markdown notes.\n\n"
+            "- Call `skill__example-handler-markdown-outline` with `markdown` and optional `max_items`.\n"
+            "- Use the returned levels, titles and line numbers; do not invent headings.\n"
+            "- If the headings look incomplete, say so rather than guessing missing sections.\n\n"
+            "The logic lives in the trusted backend handler `text.markdown_outline`. See "
+            "`references/guide.md` for the contract and `assets/sample-input.json` for a runnable example.\n",
+            ["handler", "markdown", "outline"],
+            [
+                {"path": "references/guide.md", "content": outline_guide},
+                {"path": "assets/sample-input.json", "content": outline_sample},
+            ],
+            {
+                "mode": "handler",
+                "handler": "text.markdown_outline",
+                "input_schema": outline_schema,
+                "timeout_seconds": 5,
+            },
+        ),
+        example(
+            "example-handler-csv-profile",
+            "Example · CSV Profile (Handler)",
+            "Example · Handler — CSV profile. Summarises a CSV with row count, columns and missing cells using the trusted "
+            "data.csv_profile handler. Includes: handler binding, input schema, references/guide.md, assets/sample.csv, "
+            "assets/sample-input.json and metadata. Use for quick tabular data checks.",
+            "# CSV profile — example handler skill\n\n"
+            "Use this skill when the user needs a quick sanity check on a small CSV.\n\n"
+            "- Call `skill__example-handler-csv-profile` with `csv` (header row included) and optional `delimiter`.\n"
+            "- Report row count, columns and missing-cell counts; do not infer causes from missing values.\n"
+            "- This handler is for small in-message CSV text, not files on disk.\n\n"
+            "The logic lives in the trusted backend handler `data.csv_profile`. See "
+            "`references/guide.md` for the contract and `assets/sample-input.json` for a runnable example.\n",
+            ["handler", "csv", "data"],
+            [
+                {"path": "references/guide.md", "content": csv_guide},
+                {"path": "assets/sample.csv", "content": csv_text},
+                {"path": "assets/sample-input.json", "content": csv_sample},
+            ],
+            {
+                "mode": "handler",
+                "handler": "data.csv_profile",
+                "input_schema": csv_schema,
+                "timeout_seconds": 5,
+            },
+        ),
     ]
 
 

@@ -23,6 +23,18 @@ Nexus 是一个本地优先的 AI 虚拟团队平台：把 **Agent、Skill、Too
 
 更多当前界面截图：[Dashboard 浅色](docs/screenshots/mission-control-dashboard-light.png)、[HIVE 蜂巢画布（4 成员）](docs/screenshots/mission-control-hive-canvas-4-dark.png)、[HIVE 蜂巢画布（10 成员）](docs/screenshots/mission-control-hive-canvas-10-dark.png)、[HIVE 蜂巢画布（19 成员）](docs/screenshots/mission-control-hive-canvas-19-dark.png)、[添加成员](docs/screenshots/mission-control-hive-canvas-add-dark.png)、[移动端 Dashboard](docs/screenshots/mission-control-dashboard-390-dark.png)、[移动端 HIVE 画布](docs/screenshots/mission-control-hive-canvas-390-dark.png)。部署拓扑见 [nexus-deployment.svg](docs/diagrams/nexus-deployment.svg)。
 
+![Skill Studio — Files](docs/screenshots/skill-studio-files-1440-dark.png)
+
+Skill Studio 的更多画面：[Basics](docs/screenshots/skill-studio-basics-1440-dark.png)、[Execution](docs/screenshots/skill-studio-execution-1440-dark.png)、[Try it](docs/screenshots/skill-studio-test-1440-dark.png)。
+
+![Skill Studio — XLSX preview](docs/screenshots/skill-file-preview-xlsx-1440-dark.png)
+
+Skill Studio 的文件预览：[Markdown](docs/screenshots/skill-file-preview-markdown-1440-dark.png)、[Python](docs/screenshots/skill-file-preview-python-1440-dark.png)、[CSV](docs/screenshots/skill-file-preview-csv-1440-dark.png)、[JSON](docs/screenshots/skill-file-preview-json-1440-dark.png)、[浅色 Markdown](docs/screenshots/skill-file-preview-markdown-1440-light.png)、[390px JSON](docs/screenshots/skill-file-preview-json-390-dark.png)、[无效 JSON 回退](docs/screenshots/skill-file-preview-invalid-json-1440-light.png)。
+
+![Tools editor — searchable Builtin handler picker](docs/screenshots/tools-editor-handler-picker-1440-dark.png)
+
+Tools editor 按实现方式显示专用配置：[Builtin handler](docs/screenshots/tools-editor-builtin-1440-dark.png)、[HTTP request](docs/screenshots/tools-editor-http-1440-dark.png)、[Python](docs/screenshots/tools-editor-python-1440-dark.png)、[MCP](docs/screenshots/tools-editor-mcp-1440-dark.png)；[390px 移动端](docs/screenshots/tools-editor-handler-picker-390-dark.png)，以及[对齐后的 skills 卡片](docs/screenshots/library-skills-aligned-1440-dark.png)。
+
 ## 快速开始
 
 环境要求：Python 3.11+、Node.js 20+、npm；`uv` 可选但推荐。
@@ -47,7 +59,7 @@ cd frontend && npm install && npm run build && cd ..
 .venv/bin/nexus serve
 ```
 
-首次启动会自动写入一组可直接体验的演示资产：8 个 Agent、12 个 Skill、6 个 Tool、4 个 Workflow、3 个 HIVE、12 个模板（覆盖 Product、Engineering、Content、Research、Game、Video、Investment、Learning、General 场景），并保留到 `workspace/`。如果希望从空白工作区开始：
+首次启动会自动写入一组可直接体验的演示资产：8 个 Agent、17 个 Skill（含 5 个 Skills 2.0 示例，覆盖 prompt-only、Inline Python 与三个 Handler）、6 个 Tool、4 个 Workflow、3 个 HIVE、12 个模板（覆盖 Product、Engineering、Content、Research、Game、Video、Investment、Learning、General 场景），并保留到 `workspace/`。如果希望从空白工作区开始：
 
 ```bash
 .venv/bin/nexus serve --no-seed --workspace ./my-workspace
@@ -96,7 +108,8 @@ PostgreSQL 与 Redis 是**可选的扩容/持久化组合**，不是 Docker 模�
 ## 主要能力
 
 - **Command Center / Dashboard**：查看资产、Run 状态与实时活动概览。
-- **Agents、Skills、Tools、Templates**：可视化浏览、创建、编辑、校验、删除；Tool 支持声明 JSON Schema、权限策略与测试调用。
+- **Agents、Skills、Tools、Templates**：可视化浏览、创建、编辑、校验、删除；Tool 支持声明 JSON Schema、权限策略与测试调用，并按实现方式显示专用配置：Builtin handler 从可搜索的 `/tools/handlers` 注册表选择，HTTP 配置 URL / Headers / Query / Body，Python 使用受限 inline sandbox，MCP 配置 Server 并 Discover remote tools。
+- **Skills 2.0 / Skill Studio**：按 Agent Skills 包结构编辑 discovery（name / description / tags / license / compatibility / metadata / allowed tools）、playbook、`scripts/`、`references/` 与 `assets/` 文件；Files 默认使用带语法高亮 / Markdown / JSON / CSV / XLSX / 图片 / 二进制 hex 的类型化预览，可切回文本编辑；支持 prompt-only、受限 inline Python 子进程与可信 backend handler 三种执行模式，并可上传 / 保存二进制 base64 资产。可在未保存时校验与试运行；保存后的可执行 Skill 会作为 `skill__<slug>` 工具提供给 Agent，并以 tool Step 记录结果。Library 内置 5 个 `example-*` 示例，描述里写明各自包含的文件与执行模式（见 [Skills 2.0](docs/SKILLS.md#built-in-skills-20-examples)）。
 - **Workflow Builder**：DAG 画布/列表双视图、节点配置、连线、校验；支持 `agent`、`tool`、`condition`、`parallel`、`join`、`human_approval`、`subflow`、`transform`、`delay` 等节点。
 - **LangGraph runtime**：默认 `runtime.workflow_runtime=langgraph`；Workflow 通过编译后的 LangGraph `StateGraph` 执行，SQLite checkpointer 支持进程重启后从上次检查点恢复。
 - **Deep Agents harness**：Agent 可选 `harness: deep_agents`（默认 `native`）；通过真实的 `deepagents.create_deep_agent` 运行，Nexus 的工具有效范围、预算、步骤与事件仍由平台记录与约束；Studio 离线引擎与 OpenAI-compatible 模型均可用。
@@ -132,7 +145,7 @@ PostgreSQL 与 Redis 是**可选的扩容/持久化组合**，不是 Docker 模�
 
 完整的接口与操作路径见 `docs/API.md`；自动化验证记录见 `BACKLOG.md` 的分阶段验收证据。
 
-2026-12-24 最终实测：后端 `86 passed, 3 skipped`（跳过项为默认不连接的 PostgreSQL 集成测试）；
+2026-12-24 最新实测：后端 `96 passed, 3 skipped`（跳过项为默认不连接的 PostgreSQL 集成测试；`test_skills.py` 覆盖 Skills 2.0、5 个内置示例与文件预览的二进制往返；`test_tools.py` 覆盖 handler 注册表、Python tool sandbox 与上下文相关的实现方式校验）；
 设置 `NEXUS_TEST_DATABASE_URL` 后 `backend/tests/test_queue.py` 为 `8 passed`，全量 PostgreSQL
 smoke 通过；`ruff check backend pyproject.toml` 通过；前端 `npm run build` 通过。Phase 2F 的
 记忆/评测/质量门/fallback 与高级 HIVE 拓扑由 `test_phase2f.py` + `test_phase2f_hive.py` 覆盖；

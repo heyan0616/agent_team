@@ -28,6 +28,35 @@ class ToolRuntime:
         max_chars = int(self.config.get("runtime.max_inline_payload_chars", 8000))
         return _clip_value(value, max_chars)
 
+    async def run_python_tool(self, tool: dict[str, Any], arguments: dict[str, Any] | None) -> Any:
+        """Execute a Python implementation inside the same guarded sandbox as inline skills.
+
+        The source lives in ``config.code`` and must expose ``run(args)``.
+        This is deliberately not ``exec`` or a subprocess without limits: it
+        uses SkillRuntime's isolated child process with an import/builtin
+        allow-list, CPU/memory limits and a wall-clock timeout.
+        """
+        config = tool.get("config") or {}
+        code = str(config.get("code") or "")
+        if not code.strip():
+            raise AppError("validation_error", "Python tools need Python code in config.code (define run(args)).", 422)
+        timeout = max(1, min(30, int(tool.get("timeout_seconds") or 8)))
+        shadow_skill = {
+            "name": tool.get("name") or "Python tool",
+            "slug": tool.get("slug") or "",
+            "execution": {
+                "mode": "inline",
+                "entrypoint": "scripts/tool.py",
+                "input_schema": tool.get("input_schema") or {},
+                "timeout_seconds": timeout,
+            },
+            "files": [{"path": "scripts/tool.py", "content": code}],
+        }
+        result = await self.platform.skill_runtime.run(shadow_skill, arguments or {})
+        if not result.get("ok"):
+            raise AppError("tool_execution_failed", str(result.get("error") or "Python tool execution failed"), 502)
+        return result.get("result")
+
     def _emit_denied(self, run_id: str, tool: dict[str, Any], actor: Actor, code: str, message: str, summary: str) -> None:
         try:
             self.run_manager._emit(
@@ -157,7 +186,7 @@ class ToolRuntime:
                 if implementation in ("builtin", "http") or handler in BuiltinToolbox.HANDLERS:
                     output = await self.toolbox.execute(handler, args, tool=tool, run_id=run_id, step_id=step.id)
                 elif implementation == "python":
-                    raise AppError("tool_unavailable", "Python tools are disabled in the MVP; no arbitrary code execution is allowed.", 422)
+                    output = await self.run_python_tool(tool, args)
                 elif implementation == "mcp":
                     mcp_service = getattr(self.platform, "mcp_service", None)
                     if mcp_service is None:
@@ -216,7 +245,10 @@ def _clip_value(value: Any, max_chars: int) -> Any:
 def compact_tool_result(result: dict[str, Any], max_chars: int = 6000) -> str:
     """Serialize a tool result for model context without exploding token usage."""
     if result.get("ok"):
-        text = json.dumps(result.get("output"), ensure_ascii=False, default=str)
+        # Regular tools return ``output``; executable skills return ``result``.
+        # Both are one JSON payload to the model, never the transport metadata.
+        value = result["output"] if "output" in result else result.get("result")
+        text = json.dumps(value, ensure_ascii=False, default=str)
     else:
         text = json.dumps({"error": result.get("error"), "code": result.get("code")}, ensure_ascii=False)
     if len(text) > max_chars:

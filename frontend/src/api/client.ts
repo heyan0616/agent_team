@@ -13,6 +13,8 @@ import type {
   HiveInput,
   Message,
   MessageResponse,
+  McpDiscoveryResponse,
+  McpServer,
   Run,
   RunControlAction,
   RunEvent,
@@ -20,13 +22,16 @@ import type {
   Schedule,
   ScheduleInput,
   Skill,
+  SkillHandler,
   SkillInput,
+  SkillRunResult,
   SystemConfigResponse,
   SystemConfigUpdate,
   SystemStatus,
   TeamBlueprint,
   TemplatePack,
   Tool,
+  ToolHandler,
   ToolInput,
   ToolTestResponse,
   ValidationResult,
@@ -244,11 +249,23 @@ export const definitions = {
 
   createSkill: (body: SkillInput) => api.post<Skill>('/skills', body),
   updateSkill: (id: string, body: SkillInput) => api.put<Skill>(`/skills/${id}`, body),
+  skillHandlers: () => api.get<{ items: SkillHandler[] }>('/skills/handlers'),
+  validateSkillDraft: (skill: SkillInput) => api.post<ValidationResult>('/skills/validate', { skill }),
+  validateSkill: (id: string) => api.post<ValidationResult>(`/skills/${id}/validate`, {}),
+  testSkillDraft: (skill: SkillInput, args: Record<string, unknown>) =>
+    api.post<SkillRunResult>('/skills/test', { skill, arguments: args }),
+  testSkill: (id: string, args: Record<string, unknown>) =>
+    api.post<SkillRunResult>(`/skills/${id}/test`, { arguments: args }),
 
   createTool: (body: ToolInput) => api.post<Tool>('/tools', body),
   updateTool: (id: string, body: ToolInput) => api.put<Tool>(`/tools/${id}`, body),
+  toolHandlers: () => api.get<{ items: ToolHandler[] }>('/tools/handlers'),
+  validateTool: (id: string) => api.post<ValidationResult>(`/tools/${id}/validate`, {}),
   testTool: (id: string, args: Record<string, unknown>) =>
     api.post<ToolTestResponse>(`/tools/${id}/test`, { arguments: args }),
+  mcpServers: () => api.get<McpServer[]>('/mcp/servers'),
+  discoverMcpTools: (serverId: string) =>
+    api.post<McpDiscoveryResponse>(`/mcp/servers/${encodeURIComponent(serverId)}/discover`, {}),
 
   createWorkflow: (body: WorkflowInput) => api.post<Workflow>('/workflows', body),
   updateWorkflow: (id: string, body: WorkflowInput) => api.put<Workflow>(`/workflows/${id}`, body),

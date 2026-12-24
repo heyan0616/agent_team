@@ -38,6 +38,11 @@ class BuiltinToolbox:
         self.guard = platform.path_guard
         self.safety = platform.config.section("safety")
 
+    @classmethod
+    def catalog(cls) -> list[dict[str, Any]]:
+        """Safe, UI-friendly descriptions of the trusted builtin handlers."""
+        return [{**item, "arguments": list(item["arguments"])} for item in HANDLER_CATALOG]
+
     async def execute(
         self, handler: str, arguments: dict[str, Any], *, tool: dict[str, Any], run_id: str, step_id: str | None
     ) -> Any:
@@ -346,3 +351,93 @@ class BuiltinToolbox:
         return {"url": url, "status": response.status_code, "method": method,
                 "content_type": response.headers.get("content-type", ""),
                 "truncated": truncated, "content": text}
+
+
+# Keep this list beside the implementation it documents.  The runtime's
+# ``HANDLERS`` set remains the authority for what can execute.
+HANDLER_CATALOG: list[dict[str, Any]] = [
+    {
+        "name": "workspace.list",
+        "label": "List workspace files",
+        "group": "Workspace",
+        "description": "List files and subdirectories in the guarded workspace; use before reading or writing a path.",
+        "arguments": ["path"],
+    },
+    {
+        "name": "workspace.read",
+        "label": "Read a workspace file",
+        "group": "Workspace",
+        "description": "Read a UTF-8 file from the guarded workspace with an optional character limit.",
+        "arguments": ["path", "max_chars"],
+    },
+    {
+        "name": "workspace.write",
+        "label": "Write a workspace file",
+        "group": "Workspace",
+        "description": "Create or overwrite a UTF-8 file inside the guarded workspace.",
+        "arguments": ["path", "content"],
+    },
+    {
+        "name": "research.lookup",
+        "label": "Look up research notes",
+        "group": "Research",
+        "description": "Return structured offline working notes for a topic; useful for a quick demonstrative research pass.",
+        "arguments": ["query", "context"],
+    },
+    {
+        "name": "data.analyze",
+        "label": "Analyze tabular data",
+        "group": "Data",
+        "description": "Summarize the shape, columns and numeric ranges of JSON tabular data.",
+        "arguments": ["data", "question"],
+    },
+    {
+        "name": "text.summarize",
+        "label": "Summarize text",
+        "group": "Text",
+        "description": "Create a short extractive summary of supplied text as up to twelve bullet points.",
+        "arguments": ["text", "max_points"],
+    },
+    {
+        "name": "text.outline",
+        "label": "Build an outline",
+        "group": "Text",
+        "description": "Turn a topic or supplied text into a concise outline for a chosen audience.",
+        "arguments": ["topic", "text", "audience"],
+    },
+    {
+        "name": "datetime.now",
+        "label": "Current date and time",
+        "group": "Time",
+        "description": "Return the current UTC ISO timestamp, date and weekday.",
+        "arguments": [],
+    },
+    {
+        "name": "json.transform",
+        "label": "Transform JSON",
+        "group": "Data",
+        "description": "Run a small JSON operation: keys, length or pretty-print.",
+        "arguments": ["value", "operation"],
+    },
+    {
+        "name": "artifact.write",
+        "label": "Write a run artifact",
+        "group": "Artifacts",
+        "description": "Save a text artifact into the current run's guarded artifact directory.",
+        "arguments": ["name", "content", "media_type"],
+    },
+    {
+        "name": "http.fetch",
+        "label": "Fetch an allowlisted URL",
+        "group": "Integration",
+        "description": "Call an allowlisted HTTP endpoint using static tool config. Credentials stay in ${ENV_VAR} headers.",
+        "arguments": ["url", "params", "body", "json"],
+    },
+    {
+        "name": "web.fetch",
+        "label": "Fetch a web page",
+        "group": "Integration",
+        "description": "Fetch an allowlisted public web page; same guarded behaviour as http.fetch.",
+        "arguments": ["url", "params", "body", "json"],
+    },
+]

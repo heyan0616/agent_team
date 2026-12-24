@@ -146,6 +146,28 @@ class Agent(AgentInput):
 # ── skill ────────────────────────────────────────────────────────────────
 
 
+class SkillFile(Base):
+    """A relative file bundled with a skill (references/, scripts/, assets/)."""
+
+    path: str
+    content: str = ""
+    # Text is stored verbatim in ``content``. Binary assets (for example
+    # .xlsx or images) travel as base64 so they remain JSON-safe.
+    encoding: Literal["utf-8", "base64"] = "utf-8"
+
+
+class SkillExecution(Base):
+    """How a skill can be used: prompt-only, inline sandbox code, or a trusted handler."""
+
+    mode: Literal["instructions", "inline", "handler"] = "instructions"
+    entrypoint: str = ""
+    handler: str = ""
+    input_schema: dict[str, Any] = Field(
+        default_factory=lambda: {"type": "object", "properties": {}}
+    )
+    timeout_seconds: int = Field(default=8, ge=1, le=30)
+
+
 class SkillInput(Base):
     slug: str = ""
     name: str
@@ -154,6 +176,12 @@ class SkillInput(Base):
     version: str = "1.0.0"
     tags: list[str] = Field(default_factory=list)
     instructions: str = ""
+    files: list[SkillFile] = Field(default_factory=list)
+    license: str = ""
+    compatibility: str = ""
+    metadata: dict[str, str] = Field(default_factory=dict)
+    allowed_tools: list[str] = Field(default_factory=list)
+    execution: SkillExecution = Field(default_factory=SkillExecution)
     references: list[dict[str, Any]] = Field(default_factory=list)
     scripts: list[str] = Field(default_factory=list)
     compatible_agent_types: list[str] = Field(default_factory=list)

@@ -187,6 +187,8 @@ class DefinitionService:
             return self.platform.workflow_engine.validate(model)
         if kind == "hives":
             return self.platform.hive_engine.validate(model)
+        if kind == "skills":
+            return self.platform.skill_runtime.validate(model)
         issues: list[dict[str, Any]] = []
         if kind == "agents":
             for slug in model.tools or []:
@@ -199,8 +201,38 @@ class DefinitionService:
                 issues.append({"severity": "warning", "message": "No system prompt is configured; the agent will use a default behaviour."})
         if kind == "tools":
             handlers = set(self.platform.tool_runtime.toolbox.HANDLERS)
-            if model.implementation_type == "builtin" and model.handler not in handlers:
-                issues.append({"severity": "error", "message": f"Unknown builtin handler '{model.handler}'", "target": "handler"})
+            config = model.config or {}
+            if model.implementation_type == "builtin":
+                if model.handler not in handlers:
+                    issues.append({"severity": "error", "message": f"Unknown builtin handler '{model.handler}'", "target": "handler"})
+            elif model.implementation_type == "http":
+                if not str(config.get("url") or "").strip():
+                    issues.append({"severity": "error", "message": "HTTP tools need a URL in config.url.", "target": "config.url"})
+                if model.handler and model.handler not in ("http.fetch", "web.fetch"):
+                    issues.append({"severity": "error", "message": "HTTP tools must use http.fetch or web.fetch.", "target": "handler"})
+                if config.get("method") and str(config["method"]).upper() not in ("GET", "POST", "PUT", "PATCH", "DELETE", "HEAD"):
+                    issues.append({"severity": "error", "message": "Unsupported HTTP method in config.method.", "target": "config.method"})
+            elif model.implementation_type == "python":
+                code = str(config.get("code") or "")
+                if not code.strip():
+                    issues.append({"severity": "error", "message": "Python tools need code in config.code; define a run(args) function.", "target": "config.code"})
+                else:
+                    from app.runtime.skill_runtime import inline_source_issues
+                    for message in inline_source_issues(code)[:6]:
+                        issues.append({"severity": "error", "message": message, "target": "config.code"})
+                    import ast as _ast
+                    try:
+                        tree = _ast.parse(code)
+                    except SyntaxError as exc:
+                        issues.append({"severity": "error", "message": f"Python syntax error: {exc.msg}", "target": "config.code"})
+                    else:
+                        if not any(isinstance(node, _ast.FunctionDef) and node.name == "run" for node in tree.body):
+                            issues.append({"severity": "error", "message": "Python tool code must define run(args).", "target": "config.code"})
+            elif model.implementation_type == "mcp":
+                if not str(config.get("server_id") or "").strip() or not str(config.get("tool_name") or "").strip():
+                    issues.append({"severity": "error", "message": "MCP tools need config.server_id and config.tool_name.", "target": "config"})
+                elif not any(server.id == config.get("server_id") for server in self.platform.mcp_service.list_servers()):
+                    issues.append({"severity": "error", "message": f"MCP server '{config.get('server_id')}' was not found.", "target": "config.server_id"})
         errors = [i for i in issues if i["severity"] == "error"]
         return {"valid": not errors, "errors": errors, "warnings": [i for i in issues if i["severity"] == "warning"], "issues": issues}
 
@@ -226,14 +258,33 @@ class DefinitionService:
                 "permission": str(tool.permission),
                 "tool": {"id": tool.id, "name": tool.name, "slug": tool.slug},
             }
-        handler = tool.handler
-        if not handler and tool.implementation_type == "builtin":
-            raise conflict("tool_unavailable", "No handler is configured for this tool")
-        if tool.implementation_type != "builtin":
-            raise AppError("tool_unavailable", f"Implementation type '{tool.implementation_type}' is not executed by the local Phase 1 tool tester", 422)
-        result = await self.platform.tool_runtime.toolbox.execute(
-            handler, args, tool=tool.model_dump(mode="json"), run_id="tool-test", step_id=None
-        )
+        runtime = self.platform.tool_runtime
+        implementation = tool.implementation_type or "builtin"
+        if implementation == "builtin":
+            handler = tool.handler
+            if not handler:
+                raise conflict("tool_unavailable", "No handler is configured for this tool")
+            if handler not in runtime.toolbox.HANDLERS:
+                raise conflict("tool_unavailable", f"Unknown builtin handler '{handler}'")
+            result = await runtime.toolbox.execute(
+                handler, args, tool=tool.model_dump(mode="json"), run_id="tool-test", step_id=None
+            )
+        elif implementation == "http":
+            handler = tool.handler or "http.fetch"
+            if handler not in ("http.fetch", "web.fetch"):
+                raise AppError("validation_error", "HTTP tools must use http.fetch or web.fetch.", 422)
+            result = await runtime.toolbox.execute(
+                handler, args, tool=tool.model_dump(mode="json"), run_id="tool-test", step_id=None
+            )
+        elif implementation == "python":
+            result = await runtime.run_python_tool(tool.model_dump(mode="json"), args)
+        elif implementation == "mcp":
+            mcp_service = getattr(self.platform, "mcp_service", None)
+            if mcp_service is None:
+                raise AppError("mcp_unavailable", "MCP support is not configured on this platform.", 503)
+            result = await mcp_service.call_tool_for_definition(tool.model_dump(mode="json"), args)
+        else:
+            raise AppError("tool_unavailable", f"Unsupported tool implementation '{implementation}'", 422)
         return {
             "ok": True, "result": result, "permission": str(tool.permission),
             "tool": {"id": tool.id, "name": tool.name, "slug": tool.slug},

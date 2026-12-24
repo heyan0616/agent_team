@@ -11,6 +11,7 @@ from app.core.errors import AppError
 from app.core.utils import snippet
 from app.domain.models import Actor, Run, StepStatus
 from app.runtime.models import ModelResponse
+from app.runtime.skill_runtime import skill_tool_name
 from app.runtime.tool_runtime import compact_tool_result
 
 logger = logging.getLogger("nexus.agent")
@@ -162,6 +163,33 @@ class AgentExecutor:
             ):
                 auto_slugs.append(slug)
 
+        # Executable skills are exposed as synthetic tools.  Assignment on the
+        # agent is the allow-list; prompt-only skills stay in the playbook.
+        skill_tools: dict[str, dict[str, Any]] = {}
+        existing_names = {(d.get("function") or {}).get("name") for d in tool_defs}
+        for slug in agent.get("skills") or []:
+            skill = skills_map.get(slug)
+            if not isinstance(skill, dict) or not skill.get("enabled", True):
+                continue
+            execution = skill.get("execution") or {}
+            if execution.get("mode") not in ("inline", "handler"):
+                continue
+            name = skill_tool_name(slug)
+            if name in existing_names:
+                continue
+            description = str(skill.get("description") or skill.get("name") or slug).strip()
+            skill_tools[name] = skill
+            tool_defs.append({
+                "type": "function",
+                "function": {
+                    "name": name,
+                    "description": f"Run skill '{skill.get('name') or slug}': {description}",
+                    "parameters": execution.get("input_schema") or {"type": "object", "properties": {}},
+                },
+            })
+            if auto_tools:
+                auto_slugs.append(name)
+
         actor = Actor(type="agent", id=agent.get("id") or agent.get("slug") or "", name=agent_name)
         agent_step = await self.rm.start_step(
             run_id,
@@ -225,6 +253,7 @@ class AgentExecutor:
                     max_steps=max_steps,
                     max_tool_calls=max_tool_calls,
                     tool_defs=tool_defs,
+                    skill_tools=skill_tools,
                     max_model_calls=max_model_calls,
                 )
                 quality_issues = self._quality_issues(agent.get("quality_gate"), str(result.get("text") or ""))
@@ -382,16 +411,27 @@ class AgentExecutor:
                                       "error": "The tool arguments were not a valid JSON object."}
                         else:
                             tool_calls_made += 1
-                            result = await self.tools.execute(
-                                run_id,
-                                tool_name,
-                                arguments,
-                                agent=agent,
-                                parent_step_id=agent_step.id,
-                                node_id=node_id,
-                                round_index=round_index,
-                                task_id=task_id,
-                            )
+                            if tool_name in skill_tools:
+                                result = await self.platform.skill_runtime.run_for_agent(
+                                    run_id,
+                                    skill_tools[tool_name],
+                                    arguments,
+                                    parent_step_id=agent_step.id,
+                                    node_id=node_id,
+                                    round_index=round_index,
+                                    task_id=task_id,
+                                )
+                            else:
+                                result = await self.tools.execute(
+                                    run_id,
+                                    tool_name,
+                                    arguments,
+                                    agent=agent,
+                                    parent_step_id=agent_step.id,
+                                    node_id=node_id,
+                                    round_index=round_index,
+                                    task_id=task_id,
+                                )
                         messages.append({
                             "role": "tool",
                             "tool_call_id": call_id,
@@ -702,6 +742,25 @@ class AgentExecutor:
                 break
         if skills_text:
             parts.append("# Skills playbook\nApply these methods where relevant:\n" + "\n\n".join(skills_text))
+        executable_skills: list[str] = []
+        for slug in agent.get("skills") or []:
+            skill = skills_map.get(slug)
+            if not isinstance(skill, dict) or not skill.get("enabled", True):
+                continue
+            execution = skill.get("execution") or {}
+            if execution.get("mode") not in ("inline", "handler"):
+                continue
+            schema = json.dumps(execution.get("input_schema") or {"type": "object"}, ensure_ascii=False)
+            executable_skills.append(
+                f"- `{skill_tool_name(slug)}` — {str(skill.get('description') or skill.get('name') or slug).strip()}"
+                f"\n  Input JSON Schema: {schema[:600]}"
+            )
+        if executable_skills:
+            parts.append(
+                "# Executable skills\n"
+                "Call these skill tools when the task needs their deterministic transform; "
+                "pass a JSON object that matches the schema.\n" + "\n".join(executable_skills)
+            )
 
         rules = [
             "Use Markdown in the final answer. Lead with the answer, then the reasoning.",
