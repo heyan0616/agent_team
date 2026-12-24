@@ -17,11 +17,11 @@ Nexus 是一个本地优先的 AI 虚拟团队平台：把 **Agent、Skill、Too
 
 ## 界面预览
 
-![Nexus Command Center — desktop](docs/screenshots/dashboard-desktop.png)
+![Nexus Command Center — desktop](docs/screenshots/mission-control-dashboard-dark.png)
 
-![Workflow run result — desktop](docs/screenshots/run-workflow-desktop.png)
+![HIVE 蜂巢画布 — 悬停 Agent 档案](docs/screenshots/mission-control-hive-hover-dark.png)
 
-更多截图：[HIVE 运行结果](docs/screenshots/run-hive-desktop.png)、[Workflow Builder（React Flow）](docs/screenshots/workflow-canvas-desktop-fit.png)、[移动端 Dashboard](docs/screenshots/dashboard-mobile.png)、[移动端 Run 详情](docs/screenshots/run-workflow-mobile.png)。2G 最终截图：[Dashboard](docs/screenshots/phase2g-final-dashboard.png)、[Evaluations](docs/screenshots/phase2g-final-evaluations.png)；部署拓扑见 [nexus-deployment.svg](docs/diagrams/nexus-deployment.svg)。
+更多当前界面截图：[Dashboard 浅色](docs/screenshots/mission-control-dashboard-light.png)、[HIVE 蜂巢画布（4 成员）](docs/screenshots/mission-control-hive-canvas-4-dark.png)、[HIVE 蜂巢画布（10 成员）](docs/screenshots/mission-control-hive-canvas-10-dark.png)、[HIVE 蜂巢画布（19 成员）](docs/screenshots/mission-control-hive-canvas-19-dark.png)、[添加成员](docs/screenshots/mission-control-hive-canvas-add-dark.png)、[移动端 Dashboard](docs/screenshots/mission-control-dashboard-390-dark.png)、[移动端 HIVE 画布](docs/screenshots/mission-control-hive-canvas-390-dark.png)。部署拓扑见 [nexus-deployment.svg](docs/diagrams/nexus-deployment.svg)。
 
 ## 快速开始
 
