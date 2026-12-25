@@ -32,6 +32,7 @@ import {
   JsonBlock,
   Modal,
   PageHeader,
+  Select,
   SectionHead,
   SkeletonCards,
   Tag,
@@ -228,14 +229,14 @@ export default function Templates() {
             </div>
             <label className="tpl-category-filter" htmlFor="templates-category">
               <span className="muted small">Category</span>
-              <select id="templates-category" value={category} onChange={(event) => setCategory(event.target.value)}>
+              <Select id="templates-category" value={category} onChange={(event) => setCategory(event.target.value)}>
                 <option value="all">All categories</option>
                 {categories.map((value) => (
                   <option key={value} value={value}>
                     {titleCase(value)}
                   </option>
                 ))}
-              </select>
+              </Select>
             </label>
             <div className="tpl-toolbar-meta">
               <span className="muted small" aria-live="polite">

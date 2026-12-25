@@ -392,46 +392,223 @@
 .flow-canvas .react-flow__edge-textbg { fill: var(--bg-deep); }
 
 .flow-node {
+  --node-tint: var(--primary-strong);
+  --node-tint-soft: var(--primary-soft);
+  position: relative;
   display: flex;
   align-items: center;
   gap: 9px;
   width: 100%;
-  min-height: 54px;
-  padding: 9px 11px;
-  border: 1px solid var(--border-strong);
-  border-radius: 13px;
-  background: var(--panel-solid);
-  box-shadow: var(--shadow-sm), 0 10px 26px -20px rgba(0, 0, 0, 0.8);
+  min-height: 62px;
+  padding: 10px 13px 10px 12px;
+  border: 0;
+  border-radius: 0;
+  background: color-mix(in srgb, var(--node-tint) 32%, var(--border-strong));
+  clip-path: polygon(11px 0, 100% 0, 100% calc(100% - 11px), calc(100% - 11px) 100%, 0 100%, 0 11px);
   color: var(--text);
-  transition: border-color var(--dur) var(--ease), box-shadow var(--dur) var(--ease);
+  text-align: left;
+  transition: background var(--dur) var(--ease), filter var(--dur) var(--ease);
 }
 
-.flow-node:hover { border-color: var(--primary); }
-.flow-node.is-selected {
-  border-color: var(--primary);
-  box-shadow: 0 0 0 2px var(--primary-soft), var(--shadow-glow);
+/* A 1px outer surface plus a separate inset fill is how the angular cards get
+   a crisp outline: clip-path cuts through a plain border. The fill stays
+   opaque and flat, matching the console's surface contract. */
+.flow-node::after {
+  content: '';
+  position: absolute;
+  inset: 1px;
+  z-index: 0;
+  background: color-mix(in srgb, var(--node-tint) 7%, var(--panel-solid));
+  clip-path: inherit;
+  pointer-events: none;
 }
 
-.flow-node-start .dag-node-icon,
-.flow-node-end .dag-node-icon { background: var(--success-soft); color: var(--success); }
-.flow-node-agent .dag-node-icon { background: var(--primary-soft); color: var(--primary-strong); }
-.flow-node-tool .dag-node-icon { background: var(--warning-soft); color: var(--warning); }
-.flow-node-condition .dag-node-icon,
-.flow-node-parallel .dag-node-icon,
-.flow-node-join .dag-node-icon { background: var(--info-soft); color: var(--info); }
-.flow-node-human_approval .dag-node-icon { background: var(--accent-soft); color: var(--accent-strong); }
-.flow-node-delay .dag-node-icon { background: var(--cyan-soft); color: var(--cyan); }
-.flow-node.is-unknown { border-style: dashed; border-color: var(--border); }
-.flow-node.is-unknown .dag-node-icon { background: var(--panel-3); color: var(--faint); }
+.flow-node > * {
+  position: relative;
+  z-index: 1;
+}
+
+.flow-node:hover { background: var(--node-tint); }
+.flow-node:hover::after {
+  background: color-mix(in srgb, var(--node-tint) 11%, var(--panel-solid));
+}
+
+.flow-node.is-selected { background: var(--primary); }
+
+.flow-node.is-selected::after {
+  background: color-mix(in srgb, var(--primary) 13%, var(--panel-solid));
+}
+
+.flow-node-icon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 31px;
+  height: 31px;
+  border: 1px solid color-mix(in srgb, var(--node-tint) 26%, transparent);
+  border-radius: 9px;
+  background: var(--node-tint-soft);
+  color: var(--node-tint);
+}
+
+.flow-node-copy {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.flow-node-title {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.27;
+  letter-spacing: -0.005em;
+  text-overflow: ellipsis;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  white-space: normal;
+}
+
+.flow-node-sub {
+  overflow: hidden;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 8.5px;
+  line-height: 1.3;
+  letter-spacing: 0.025em;
+  text-overflow: ellipsis;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+/* Each step kind gets its own silhouette and tint. The icon tile stays in the
+   same place so the graph is still scannable; the cut corners and the angled
+   sides are what make the kinds distinguishable without reading a label. */
+.flow-node-start { --node-tint: var(--success); --node-tint-soft: var(--success-soft); }
+.flow-node-end { --node-tint: var(--accent); --node-tint-soft: var(--accent-soft); }
+.flow-node-agent {
+  clip-path: polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px);
+}
+.flow-node-tool {
+  --node-tint: var(--warning);
+  --node-tint-soft: var(--warning-soft);
+  clip-path: polygon(0 0, calc(100% - 17px) 0, 100% 17px, 100% 100%, 0 100%);
+}
+.flow-node-condition {
+  --node-tint: var(--info);
+  --node-tint-soft: var(--info-soft);
+  clip-path: polygon(17px 0, calc(100% - 17px) 0, 100% 50%, calc(100% - 17px) 100%, 17px 100%, 0 50%);
+}
+.flow-node-parallel {
+  --node-tint: var(--info);
+  --node-tint-soft: var(--info-soft);
+  clip-path: polygon(10px 0, 100% 0, 100% 100%, 10px 100%, 0 50%);
+}
+.flow-node-join {
+  --node-tint: var(--info);
+  --node-tint-soft: var(--info-soft);
+  clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 50%, calc(100% - 10px) 100%, 0 100%);
+}
+.flow-node-human_approval {
+  --node-tint: var(--accent-strong);
+  --node-tint-soft: var(--accent-soft);
+  clip-path: polygon(11px 0, calc(100% - 11px) 0, 100% 11px, 100% calc(100% - 11px), calc(100% - 11px) 100%, 11px 100%, 0 calc(100% - 11px), 0 11px);
+}
+.flow-node-subflow {
+  --node-tint: var(--accent-strong);
+  --node-tint-soft: var(--accent-soft);
+  clip-path: polygon(8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%, 0 8px);
+  outline: 1px solid var(--border-soft);
+  outline-offset: 3px;
+}
+.flow-node-transform {
+  --node-tint: var(--accent);
+  --node-tint-soft: var(--accent-soft);
+  clip-path: polygon(14px 0, 100% 0, calc(100% - 14px) 100%, 0 100%);
+}
+.flow-node-delay {
+  --node-tint: var(--cyan);
+  --node-tint-soft: var(--cyan-soft);
+  border: 1px solid var(--node-tint);
+  border-radius: 999px;
+  background: var(--node-tint-soft);
+  clip-path: none;
+}
+.flow-node-delay::after { display: none; }
+.flow-node-delay:hover {
+  background: color-mix(in srgb, var(--node-tint-soft) 70%, var(--panel-2));
+}
+
+/* Start and end are capsules rather than full cards. They keep the same
+   height as the step cards so every side connector stays on one level. */
+.flow-node--terminal {
+  justify-content: center;
+  gap: 6px;
+  min-height: 62px;
+  padding: 10px 15px;
+  border: 1px solid var(--node-tint);
+  border-color: var(--node-tint);
+  border-radius: 999px;
+  background: var(--node-tint-soft);
+  clip-path: none;
+  box-shadow: none;
+}
+.flow-node--terminal::after { display: none; }
+.flow-node--terminal:hover { background: var(--node-tint-soft); }
+.flow-node--terminal .flow-node-icon {
+  width: 22px;
+  height: 22px;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.flow-node--terminal .flow-node-title {
+  flex: none;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.flow-node.is-unknown {
+  --node-tint: var(--faint);
+  --node-tint-soft: var(--panel-3);
+  border: 1px dashed var(--border);
+  border-style: dashed;
+  border-color: var(--border);
+  border-radius: 9px;
+  background: var(--panel-3);
+  clip-path: none;
+}
+.flow-node.is-unknown::after { display: none; }
+.flow-node.is-unknown:hover { background: var(--panel-3); }
 
 .flow-handle {
   width: 9px;
   height: 9px;
   border: 2px solid var(--primary);
   background: var(--panel-solid);
+  transition: background var(--dur) var(--ease), opacity var(--dur) var(--ease);
 }
 
 .flow-handle:hover { background: var(--primary); }
+
+.flow-handle--aux {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.react-flow__node:hover .flow-handle--aux,
+.react-flow__node.selected .flow-handle--aux {
+  opacity: 0.7;
+  pointer-events: all;
+}
 
 .flow-inspector {
   display: flex;
@@ -1096,6 +1273,22 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
+}
+
+.tpl-category-filter .select {
+  width: auto;
+  min-width: 136px;
+  height: 32px;
+  padding: 0 30px 0 10px;
+  border-radius: 9px;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.tpl-category-filter .select:focus-visible {
+  border-color: var(--primary);
+  outline: none;
+  box-shadow: var(--ring);
 }
 
 .tpl-toolbar-meta {
@@ -3331,5 +3524,579 @@
 
   .tool-impl-caption {
     display: none;
+  }
+}
+
+/* ========================================================================
+   Tenant & App scope (multi-tenant control plane)
+   ======================================================================== */
+
+.scope-switcher {
+  position: relative;
+  z-index: 46;
+  flex-shrink: 0;
+}
+
+.scope-trigger {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+  max-width: 220px;
+  padding: 3px 8px 3px 4px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--panel);
+  color: var(--text);
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 120ms ease, background 120ms ease;
+}
+
+.scope-trigger:hover {
+  border-color: var(--border-strong);
+  background: var(--panel-2);
+}
+
+.scope-trigger[aria-expanded="true"] {
+  border-color: color-mix(in srgb, var(--primary) 46%, var(--border));
+  background: var(--panel-2);
+}
+
+.scope-trigger-icon {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  flex-shrink: 0;
+  border-radius: 6px;
+  background: var(--primary-soft);
+  color: var(--primary-strong);
+}
+
+.scope-trigger-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  line-height: 1.15;
+}
+
+.scope-trigger-kicker {
+  max-width: 130px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 8px;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+}
+
+.scope-trigger-name {
+  max-width: 130px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.scope-chevron {
+  flex-shrink: 0;
+  color: var(--muted);
+  transition: transform 150ms var(--ease);
+}
+
+.scope-trigger[aria-expanded="true"] .scope-chevron {
+  transform: rotate(180deg);
+}
+
+.scope-popover {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  width: min(332px, calc(100vw - 24px));
+  max-height: min(72vh, 560px);
+  padding: 9px;
+  overflow-y: auto;
+  border: 1px solid var(--border-strong);
+  border-radius: 14px;
+  background: var(--panel);
+  box-shadow: 0 26px 54px -24px rgb(0 0 0 / 0.65), 0 8px 18px -10px rgb(0 0 0 / 0.35) !important;
+  animation: scope-pop 130ms var(--ease) both;
+}
+
+@keyframes scope-pop {
+  from { opacity: 0; transform: translateY(-5px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.scope-popover-kicker {
+  padding: 4px 8px 3px;
+  color: var(--faint);
+  font-family: var(--font-mono);
+  font-size: 8.5px;
+  letter-spacing: 0.13em;
+  text-transform: uppercase;
+}
+
+.scope-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 9px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+  text-align: left;
+}
+
+.scope-option:hover:not(:disabled) {
+  border-color: var(--border-soft);
+  background: var(--panel-2);
+}
+
+.scope-option.is-active {
+  border-color: color-mix(in srgb, var(--primary) 38%, var(--border-soft));
+  background: var(--primary-soft);
+}
+
+.scope-option:disabled {
+  opacity: 0.46;
+  cursor: not-allowed;
+}
+
+.scope-option > span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.scope-option-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.scope-option-meta {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+  font-size: 10.5px;
+  line-height: 1.35;
+}
+
+.scope-option > svg {
+  flex-shrink: 0;
+  color: var(--primary-strong);
+}
+
+.scope-tenant {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 4px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border-soft);
+}
+
+.scope-tenant-name {
+  padding: 4px 8px 3px;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.scope-empty {
+  padding: 8px 9px;
+  color: var(--faint);
+  font-size: 11px;
+}
+
+.scope-error {
+  margin: 4px 0;
+  padding: 7px 8px;
+  border: 1px solid color-mix(in srgb, var(--danger) 35%, transparent);
+  border-radius: 7px;
+  color: var(--danger);
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.scope-manage {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 5px;
+  padding: 9px 8px 5px;
+  border-top: 1px solid var(--border-soft);
+  border-radius: 0 0 7px 7px;
+  color: var(--primary-strong);
+  font-size: 11.5px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.scope-manage:hover {
+  color: var(--primary);
+}
+
+/* ---------------------------------------------------------- tenants page */
+
+.tenants-page {
+  gap: 15px;
+}
+
+.tenants-page .callout-content strong {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.tenants-current {
+  margin-top: 7px;
+  color: var(--muted);
+  font-size: 11.5px;
+}
+
+.tenants-current strong {
+  color: var(--primary-strong) !important;
+}
+
+.tenants-summary {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px 24px;
+  padding: 12px 16px;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-lg);
+  background: var(--panel);
+}
+
+.tenants-summary > div {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+}
+
+.tenants-summary-value {
+  color: var(--text);
+  font-size: 20px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.03em;
+}
+
+.tenants-summary-label {
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.tenants-summary-note {
+  margin-left: auto;
+  color: var(--faint);
+  font-size: 11px;
+}
+
+.tenants-summary-note a {
+  color: var(--primary-strong);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.tenant-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.tenant-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 17px 18px 18px;
+}
+
+.tenant-card-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-width: 0;
+}
+
+.tenant-card-mark {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  flex-shrink: 0;
+  border: 1px solid color-mix(in srgb, var(--primary) 28%, var(--border-soft));
+  border-radius: 10px;
+  background: var(--primary-soft);
+  color: var(--primary-strong);
+}
+
+.tenant-card-title {
+  flex: 1;
+  min-width: 0;
+}
+
+.tenant-card-title h2 {
+  margin: 2px 0 4px;
+  color: var(--text);
+  font-size: 19px;
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: -0.02em;
+}
+
+.tenant-card-title p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.tenant-card-title code {
+  color: var(--primary-strong);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+}
+
+.tenant-card-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.tenant-app-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 10px;
+}
+
+.tenant-app-card {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  min-width: 0;
+  padding: 13px;
+  border: 1px solid var(--border-soft);
+  border-radius: 11px;
+  background: var(--panel-2);
+  transition: border-color 150ms ease, background 150ms ease;
+}
+
+.tenant-app-card:hover {
+  border-color: var(--border);
+  background: var(--panel);
+}
+
+.tenant-app-card.is-current {
+  border-color: color-mix(in srgb, var(--primary) 50%, var(--border));
+  background: color-mix(in srgb, var(--primary-soft) 38%, var(--panel-2));
+}
+
+.tenant-app-card.is-disabled {
+  border-style: dashed;
+}
+
+.tenant-app-card.is-disabled .tenant-app-head,
+.tenant-app-card.is-disabled .tenant-app-desc {
+  opacity: 0.64;
+}
+
+.tenant-app-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  min-width: 0;
+}
+
+.tenant-app-mark {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
+  border: 1px solid var(--border-soft);
+  border-radius: 9px;
+  background: var(--panel);
+  color: var(--primary-strong);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.tenant-app-title {
+  min-width: 0;
+  flex: 1;
+  padding-top: 1px;
+}
+
+.tenant-app-title h3 {
+  margin: 0 0 2px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text);
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.tenant-app-title code {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+}
+
+.tenant-app-badges {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.tenant-app-desc {
+  flex: 1;
+  margin: 0;
+  min-height: 2.8em;
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.tenant-app-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 9px;
+  border-top: 1px solid var(--border-soft);
+}
+
+.tenant-app-tools {
+  display: flex;
+  align-items: center;
+  gap: 0;
+}
+
+.tenant-app-tools .btn-icon {
+  width: 29px;
+  height: 29px;
+}
+
+.tenant-app-tools .btn:last-child:hover:not(:disabled) {
+  color: var(--danger);
+}
+
+.tenant-apps-empty {
+  padding: 14px;
+  border: 1px dashed var(--border);
+  border-radius: 10px;
+  color: var(--muted);
+  font-size: 11.5px;
+  text-align: center;
+}
+
+.tenant-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.tenant-dialog-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 100px;
+  gap: 12px;
+}
+
+.tenant-dialog .field {
+  margin: 0;
+}
+
+@media (max-width: 960px) {
+  .scope-trigger-text {
+    display: none;
+  }
+
+  .scope-trigger {
+    padding: 3px;
+  }
+
+  .scope-trigger-kicker,
+  .scope-trigger-name {
+    display: none;
+  }
+
+  .scope-tenant-name {
+    padding-left: 4px;
+  }
+
+  .tenants-summary-note {
+    flex-basis: 100%;
+    margin-left: 0;
+  }
+}
+
+@media (max-width: 640px) {
+  .tenant-card-head {
+    flex-wrap: wrap;
+  }
+
+  .tenant-card-actions {
+    width: 100%;
+    justify-content: flex-start;
+    padding-left: 50px;
+  }
+
+  .tenant-app-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .tenant-app-head {
+    flex-wrap: wrap;
+  }
+
+  .tenant-app-badges {
+    flex-basis: 100%;
+    justify-content: flex-start;
+    margin-left: 43px;
+  }
+
+  .tenant-dialog-grid {
+    grid-template-columns: 1fr;
   }
 }

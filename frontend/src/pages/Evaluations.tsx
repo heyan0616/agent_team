@@ -122,7 +122,7 @@ export default function Evaluations() {
       <PageHeader
         eyebrow="Quality lab"
         title="Evaluation benchmarks"
-        description="Run a deterministic golden-task corpus against an agent and compare score, latency, token cost and memory recall. Every benchmark task is a normal run, scored locally from an inspectable rubric."
+        description="Benchmark an agent on a deterministic golden-task corpus and compare score, latency, token cost and recall."
         actions={
           <Button variant="secondary" size="sm" icon={RefreshCw} loading={history.loading && Boolean(history.data)} onClick={history.reload}>
             Refresh history

@@ -435,7 +435,7 @@ export default function HiveEditor() {
       <PageHeader
         eyebrow={isNew ? 'Hive builder' : 'Hive editor'}
         title={title}
-        description="Assemble an AI team: the members, who coordinates them, how they review each other, and the budget they must stay within."
+        description="Assemble an AI team: its members, coordinator, review flow and shared budget."
         actions={
           <>
             <Button

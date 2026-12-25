@@ -5,6 +5,5 @@ ui:
   sidebar_collapsed: false
   density: "comfortable"
   brand:
-    name: "Nexus"
+    name: "Crewvane"
     descriptor: "Virtual Team OS"
-

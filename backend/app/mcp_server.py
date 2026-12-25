@@ -142,20 +142,20 @@ def _step_summary(step: Any) -> dict[str, Any]:
 def build_readonly_server(platform: Any, *, workspace_id: str = "ws_default") -> MCPServer:
     server = MCPServer(
         name="nexus-readonly",
-        title="Nexus read-only workspace",
+        title="Crewvane read-only workspace",
         description=(
-            "Inspect Nexus definitions, workflow shapes and run state. "
+            "Inspect Crewvane definitions, workflow shapes and run state. "
             "This server is read-only and exposes metadata, never secrets or file contents."
         ),
         instructions=(
-            "Use these tools to inspect the current Nexus workspace. "
+            "Use these tools to inspect the current Crewvane workspace. "
             "Tool calls only read catalog, run and artifact metadata."
         ),
         version="1.0.0",
     )
     principal = Principal(
         user_id="usr_mcp_readonly",
-        name="Nexus MCP read-only client",
+        name="Crewvane MCP read-only client",
         role="viewer",
         workspace_id=workspace_id,
         scopes=["read"],

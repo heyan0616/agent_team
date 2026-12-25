@@ -24,6 +24,7 @@ const Schedules = lazy(() => import('./pages/Schedules'));
 const Templates = lazy(() => import('./pages/Templates'));
 const Library = lazy(() => import('./pages/Library'));
 const Settings = lazy(() => import('./pages/Settings'));
+const Tenants = lazy(() => import('./pages/Tenants'));
 
 function ScrollToTop() {
   const { pathname } = useLocation();
@@ -88,6 +89,7 @@ export default function App() {
                   <Route path="templates" element={<Templates />} />
                   <Route path="library" element={<Library />} />
                   <Route path="settings" element={<Settings />} />
+                  <Route path="tenants" element={<Tenants />} />
                   <Route path="*" element={<NotFound />} />
                 </Route>
             </Routes>

@@ -17,6 +17,7 @@ from typing import Any
 from urllib.parse import quote
 
 from app.core.errors import AppError
+from app.core.tenancy import app_root, current_scope
 from app.core.utils import utcnow
 from app.domain.models import MemoryEntry, MemoryNamespace
 
@@ -45,6 +46,13 @@ class MemoryService:
         self.root.mkdir(parents=True, exist_ok=True)
         self._lock = threading.RLock()
 
+    def _scope_root(self) -> Path:
+        """Memory is private to the App currently executing; general otherwise."""
+        scope = current_scope()
+        if scope is None:
+            return self.root
+        return app_root(self.platform.workspace, scope) / "memory"
+
     # ── path/format helpers ──────────────────────────────────────────────
     @staticmethod
     def _clean_namespace(namespace: str) -> str:
@@ -58,7 +66,7 @@ class MemoryService:
     def _path(self, namespace: str) -> Path:
         # Percent-encoding makes arbitrary human namespaces filesystem-safe and
         # collision-free without letting them escape the memory directory.
-        return self.root / f"{quote(namespace, safe='')}.json"
+        return self._scope_root() / f"{quote(namespace, safe='')}.json"
 
     def _read(self, namespace: str) -> dict[str, Any]:
         path = self._path(namespace)
@@ -153,9 +161,10 @@ class MemoryService:
     # ── reads ────────────────────────────────────────────────────────────
     def namespaces(self) -> list[MemoryNamespace]:
         result: list[MemoryNamespace] = []
-        if not self.root.exists():
+        root = self._scope_root()
+        if not root.exists():
             return result
-        for path in sorted(self.root.glob("*.json")):
+        for path in sorted(root.glob("*.json")):
             try:
                 raw = json.loads(path.read_text(encoding="utf-8"))
                 ns = str(raw.get("namespace") or "")

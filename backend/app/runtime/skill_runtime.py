@@ -20,14 +20,20 @@ import binascii
 import csv
 import io
 import json
+import os
 import re
-import resource
+import subprocess
 import sys
 import tempfile
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
+
+try:  # POSIX only — Windows uses a Job Object in the child harness instead.
+    import resource
+except ImportError:  # pragma: no cover - exercised on Windows
+    resource = None  # type: ignore[assignment]
 
 import jsonschema
 
@@ -58,6 +64,17 @@ SKILL_FILE_ROOTS = ("references", "scripts", "assets")
 MAX_FILE_BYTES = 256 * 1024
 MAX_INLINE_SOURCE = 64 * 1024
 MAX_TIMEOUT_SECONDS = 30
+INLINE_MEMORY_LIMIT = 384 * 1024 * 1024
+
+
+def _inline_process_env() -> dict[str, str]:
+    """Return the small environment the isolated inline-skill child needs."""
+    if sys.platform == "win32":
+        # Python needs SystemRoot for its Windows runtime; the previous
+        # POSIX-only PATH/LANG values made the child fail before user code.
+        names = ("SYSTEMROOT", "WINDIR", "COMSPEC", "PATHEXT", "PATH", "TEMP", "TMP")
+        return {name: os.environ[name] for name in names if name in os.environ}
+    return {"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8", "LC_ALL": "C.UTF-8"}
 
 
 def normalize_skill_path(value: str) -> str:
@@ -126,6 +143,52 @@ import sys
 import traceback
 from pathlib import Path
 
+JOB_HANDLE = None
+
+
+def _install_windows_job(timeout_seconds):
+    """Create and bind a Windows Job Object before any user code runs.
+
+    This is trusted harness code.  It runs before the entrypoint is read or
+    executed.  Any failure is reported to the parent (which maps it to
+    runtime_unavailable) instead of allowing unconstrained execution.
+    """
+    try:
+        import win32job
+        import win32process
+    except Exception as exc:  # pywin32 is an optional, Windows-only dependency
+        return "pywin32 is unavailable: " + repr(exc)
+
+    job = None
+    try:
+        job = win32job.CreateJobObject(None, "")
+        job_class = getattr(win32job, "JobObjectExtendedLimitInformation", 9)
+        info = win32job.QueryInformationJobObject(job, job_class)
+        basic = info["BasicLimitInformation"]
+        flags = int(basic.get("LimitFlags") or 0)
+        # JOB_OBJECT_LIMIT_JOB_TIME | PROCESS_MEMORY | JOB_MEMORY | KILL_ON_JOB_CLOSE
+        flags |= 0x4 | 0x100 | 0x200 | 0x2000
+        basic["LimitFlags"] = flags
+        basic["PerJobUserTimeLimit"] = int(timeout_seconds) * 10000000
+        info["ProcessMemoryLimit"] = 384 * 1024 * 1024
+        info["JobMemoryLimit"] = 384 * 1024 * 1024
+        win32job.SetInformationJobObject(job, job_class, info)
+        win32job.AssignProcessToJobObject(job, win32process.GetCurrentProcess())
+    except Exception as exc:
+        if job is not None:
+            try:
+                job.Close()
+            except Exception:
+                pass
+        return "Windows Job Object setup failed: " + repr(exc)
+
+    global JOB_HANDLE
+    # Hold the handle for the lifetime of this process.  When the harness
+    # exits (normally or by a parent-enforced kill), Windows closes the handle
+    # and terminates any descendants still in the job.
+    JOB_HANDLE = job
+    return ""
+
 
 def _safe_import(name, globals=None, locals=None, fromlist=(), level=0):
     if level != 0 or name not in ALLOWED_IMPORTS:
@@ -148,13 +211,18 @@ def _error_payload(exc):
 
 def main():
     global ALLOWED_IMPORTS, SAFE_BUILTIN_NAMES
-    if len(sys.argv) != 4:
-        print("harness requires <entrypoint> <allowed-imports-json> <allowed-builtins-json>")
+    if len(sys.argv) != 5:
+        print("harness requires <entrypoint> <allowed-imports-json> <allowed-builtins-json> <timeout>")
         return 2
     entry = Path(sys.argv[1])
     ALLOWED_IMPORTS = set(json.loads(sys.argv[2]))
     SAFE_BUILTIN_NAMES = set(json.loads(sys.argv[3]))
     real_stdout = sys.stdout
+    if sys.platform == "win32":
+        job_error = _install_windows_job(float(sys.argv[4]))
+        if job_error:
+            print("__SKILL_UNAVAILABLE__:" + job_error)
+            return 3
     sys.stdout = sys.stderr
     try:
         payload = json.loads(sys.stdin.read() or "{}")
@@ -606,26 +674,43 @@ class SkillRuntime:
             entry_path.write_text(source, encoding="utf-8")
             harness_path.write_text(_HARNESS_SOURCE, encoding="utf-8")
 
-            def _limit() -> None:  # pragma: no cover - runs in the child before exec
-                try:
-                    resource.setrlimit(resource.RLIMIT_CPU, (timeout, timeout))
-                except (ValueError, OSError):
-                    pass
-                try:
-                    resource.setrlimit(resource.RLIMIT_AS, (384 * 1024 * 1024, 384 * 1024 * 1024))
-                except (ValueError, OSError):
-                    pass
+            child_kwargs: dict[str, Any] = {}
+            if sys.platform == "win32":
+                child_kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
+            else:
+                if resource is None:  # pragma: no cover - only unusual platforms
+                    return self._result(ok=False, mode="inline", started=started, code="runtime_unavailable",
+                                        error="No supported resource-limit mechanism is available.")
 
-            env = {"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8", "LC_ALL": "C.UTF-8"}
+                def _limit() -> None:  # pragma: no cover - runs in the child before exec
+                    # RLIMIT_AS cannot be lowered reliably on macOS (it raises
+                    # ValueError even below the current usage), which is why
+                    # these were best-effort historically.  Windows does not
+                    # take this path: its Job Object binding is fail-closed.
+                    try:
+                        resource.setrlimit(resource.RLIMIT_CPU, (timeout, timeout))
+                    except (ValueError, OSError):
+                        pass
+                    try:
+                        resource.setrlimit(
+                            resource.RLIMIT_AS, (INLINE_MEMORY_LIMIT, INLINE_MEMORY_LIMIT)
+                        )
+                    except (ValueError, OSError):
+                        pass
+
+                child_kwargs["start_new_session"] = True
+                child_kwargs["preexec_fn"] = _limit
+
             try:
                 process = await asyncio.create_subprocess_exec(
-                    sys.executable, "-I", str(harness_path), str(entry_path),
+                    sys.executable, "-X", "utf8", "-I", str(harness_path), str(entry_path),
                     json.dumps(sorted(SAFE_IMPORTS)), json.dumps(sorted(SAFE_BUILTIN_NAMES)),
+                    str(timeout),
                     stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
-                    stderr=asyncio.subprocess.PIPE, cwd=folder, env=env,
-                    start_new_session=True, preexec_fn=_limit,
+                    stderr=asyncio.subprocess.PIPE, cwd=folder, env=_inline_process_env(),
+                    **child_kwargs,
                 )
-            except OSError as exc:
+            except (OSError, ValueError, subprocess.SubprocessError) as exc:
                 return self._result(ok=False, mode="inline", started=started, code="runtime_unavailable",
                                     error=f"Could not start the Python sandbox: {exc}")
             try:
@@ -643,6 +728,9 @@ class SkillRuntime:
                                     error=f"Execution timed out after {timeout}s", logs=self._decode(stderr))
             logs = self._decode(stderr)
             out = self._decode(stdout).strip()
+            if out.startswith("__SKILL_UNAVAILABLE__:"):
+                return self._result(ok=False, mode="inline", started=started, code="runtime_unavailable",
+                                    error=out[len("__SKILL_UNAVAILABLE__:"):].strip(), logs=logs)
             if out.startswith("__SKILL_OK__:"):
                 try:
                     result = json.loads(out[len("__SKILL_OK__:"):])

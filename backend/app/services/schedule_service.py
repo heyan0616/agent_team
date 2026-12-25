@@ -14,6 +14,7 @@ from apscheduler.triggers.interval import IntervalTrigger
 from pydantic import BaseModel
 
 from app.core.errors import not_found, validation_error
+from app.core.tenancy import Scope, use_scope
 from app.core.utils import slugify, utcnow
 from app.domain.models import (
     OrchestrationType,
@@ -350,38 +351,59 @@ class SchedulerRuntime:
     def remove_job(self, schedule_id: str) -> None:
         if self._scheduler is None:
             return
-        try:
-            self._scheduler.remove_job(self._job_id(schedule_id))
-        except Exception:  # noqa: BLE001
-            pass
+        # Schedule ids are globally unique.  Remove every scope-qualified job
+        # for this id so an App delete can never leave an orphan timer behind.
+        for job in list(self._scheduler.get_jobs()):
+            if job.id.startswith("schedule:") and job.id.rsplit(":", 1)[-1] == schedule_id:
+                try:
+                    self._scheduler.remove_job(job.id)
+                except Exception:  # noqa: BLE001
+                    pass
+
+    def _scheduled_scopes(self) -> list[Scope | None]:
+        """General plus every enabled App — the scheduler is process-wide."""
+        scopes: list[Scope | None] = [None]
+        security = getattr(self.platform, "security_service", None)
+        for app in getattr(getattr(security, "state", None), "apps", []) or []:
+            if not getattr(app, "enabled", True) or not getattr(app, "tenant_id", ""):
+                continue
+            scope = Scope(str(app.tenant_id), str(getattr(app, "app_id", None) or app.id))
+            if not scope.is_general and scope not in scopes:
+                scopes.append(scope)
+        return scopes
 
     def sync(self) -> None:
         if not self.running or self._scheduler is None:
             return
         desired: set[str] = set()
-        for sched in self.platform.defs.list("schedules"):
-            if not sched.enabled:
-                continue
-            job_id = self._job_id(sched.id)
-            try:
-                trigger = build_trigger(sched)
-                nxt = compute_next_run(sched)
-                if nxt is None:
-                    continue
-                # A date trigger in the past should not be scheduled; interval/
-                # cron triggers always yield a future fire time.
-                if sched.trigger_type == "date" and nxt <= utcnow():
-                    self.remove_job(sched.id)
-                    continue
-                self._scheduler.add_job(
-                    self._fire, trigger=trigger, id=job_id, name=f"Schedule: {sched.name}",
-                    args=[sched.id], replace_existing=True,
-                )
-                desired.add(job_id)
-            except Exception as exc:  # noqa: BLE001
-                self.last_error = str(exc)
-                logger.warning("Could not schedule %s: %s", sched.id, exc)
-                self.remove_job(sched.id)
+        # APScheduler jobs have no request context when they fire.  Enumerate
+        # each scope explicitly and store it alongside the job so callbacks can
+        # restore the same definitions, runs and output directories.
+        for scope in self._scheduled_scopes():
+            with use_scope(scope):
+                for sched in self.platform.defs.list("schedules"):
+                    if not sched.enabled:
+                        continue
+                    job_id = self._job_id(sched.id, sched.tenant_id, sched.app_id)
+                    try:
+                        trigger = build_trigger(sched)
+                        nxt = compute_next_run(sched)
+                        if nxt is None:
+                            continue
+                        # A date trigger in the past should not be scheduled; interval/
+                        # cron triggers always yield a future fire time.
+                        if sched.trigger_type == "date" and nxt <= utcnow():
+                            self.remove_job(sched.id)
+                            continue
+                        self._scheduler.add_job(
+                            self._fire, trigger=trigger, id=job_id, name=f"Schedule: {sched.name}",
+                            args=[sched.id, sched.tenant_id, sched.app_id], replace_existing=True,
+                        )
+                        desired.add(job_id)
+                    except Exception as exc:  # noqa: BLE001
+                        self.last_error = str(exc)
+                        logger.warning("Could not schedule %s: %s", sched.id, exc)
+                        self.remove_job(sched.id)
         for job in list(self._scheduler.get_jobs()):
             if job.id.startswith("schedule:") and job.id not in desired:
                 try:
@@ -390,32 +412,34 @@ class SchedulerRuntime:
                     pass
 
     @staticmethod
-    def _job_id(schedule_id: str) -> str:
-        return f"schedule:{schedule_id}"
+    def _job_id(schedule_id: str, tenant_id: str = "general", app_id: str = "general") -> str:
+        return f"schedule:{tenant_id}:{app_id}:{schedule_id}"
 
-    async def _fire(self, schedule_id: str) -> None:
-        schedule = self.platform.defs.get("schedules", schedule_id)
-        if schedule is None or not schedule.enabled:
-            return
-        svc = self.platform.schedule_service
-        active = svc.active_run_for(schedule_id)
-        if active is not None:
-            if schedule.concurrency_policy == "skip":
+    async def _fire(self, schedule_id: str, tenant_id: str = "general", app_id: str = "general") -> None:
+        scope = None if (tenant_id == "general" and app_id == "general") else Scope(tenant_id, app_id)
+        with use_scope(scope):
+            schedule = self.platform.defs.get("schedules", schedule_id)
+            if schedule is None or not schedule.enabled:
+                return
+            svc = self.platform.schedule_service
+            active = svc.active_run_for(schedule_id)
+            if active is not None:
+                if schedule.concurrency_policy == "skip":
+                    try:
+                        self.platform.defs.update("schedules", schedule_id, {"last_status": "skipped"})
+                    except Exception:  # noqa: BLE001
+                        pass
+                    return
+                if schedule.concurrency_policy == "queue":
+                    await self.platform.run_manager.wait_terminal(active.id, timeout=None)
+            now = utcnow()
+            try:
+                run = await svc._start_run(schedule, scheduled_for=now, source="schedule")
+                logger.info("Schedule %s started run %s", schedule_id, run.id)
+            except Exception:  # noqa: BLE001
+                self.last_error = "Schedule fire failed"
+                logger.exception("Schedule %s failed to start", schedule_id)
                 try:
-                    self.platform.defs.update("schedules", schedule_id, {"last_status": "skipped"})
+                    self.platform.defs.update("schedules", schedule_id, {"last_status": "error"})
                 except Exception:  # noqa: BLE001
                     pass
-                return
-            if schedule.concurrency_policy == "queue":
-                await self.platform.run_manager.wait_terminal(active.id, timeout=None)
-        now = utcnow()
-        try:
-            run = await svc._start_run(schedule, scheduled_for=now, source="schedule")
-            logger.info("Schedule %s started run %s", schedule_id, run.id)
-        except Exception:  # noqa: BLE001
-            self.last_error = "Schedule fire failed"
-            logger.exception("Schedule %s failed to start", schedule_id)
-            try:
-                self.platform.defs.update("schedules", schedule_id, {"last_status": "error"})
-            except Exception:  # noqa: BLE001
-                pass

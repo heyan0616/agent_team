@@ -1,5 +1,5 @@
 app:
-  name: "Nexus"
+  name: "Crewvane"
   tagline: "Virtual Team OS"
   environment: "local"
   host: "127.0.0.1"
@@ -13,4 +13,3 @@ app:
     - "http://127.0.0.1:8000"
   seed_demo: true
   seed_demo_runs: true
-

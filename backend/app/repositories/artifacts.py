@@ -4,6 +4,7 @@ import mimetypes
 from pathlib import Path
 
 from app.core.errors import not_found
+from app.core.tenancy import app_root, current_scope
 from app.core.utils import safe_filename
 from app.domain.models import Artifact
 
@@ -16,6 +17,12 @@ class ArtifactStore:
         self.root = self.workspace / "artifacts"
         self.root.mkdir(parents=True, exist_ok=True)
 
+    def _active_root(self) -> Path:
+        scope = current_scope()
+        if scope is None:
+            return self.root
+        return app_root(self.workspace, scope) / "artifacts"
+
     def create(
         self,
         run_id: str,
@@ -25,7 +32,8 @@ class ArtifactStore:
         step_id: str | None = None,
         description: str = "",
     ) -> Artifact:
-        folder = self.root / safe_filename(run_id, "run")
+        root = self._active_root()
+        folder = root / safe_filename(run_id, "run")
         folder.mkdir(parents=True, exist_ok=True)
         artifact = Artifact(run_id=run_id, name=name, step_id=step_id, description=description)
         safe = safe_filename(name, "artifact")
@@ -37,16 +45,19 @@ class ArtifactStore:
         path = folder / filename
         path.write_bytes(data)
         artifact.size_bytes = len(data)
-        artifact.storage_uri = str(path.relative_to(self.workspace))
+        artifact.storage_uri = str(path.relative_to(root))
         sidecar = folder / f"{artifact.id}.json"
         sidecar.write_text(artifact.model_dump_json(indent=2), encoding="utf-8")
         return artifact
 
     def content_path(self, artifact_id: str) -> tuple[Path, Artifact]:
-        for path in self.root.glob(f"*/{artifact_id}.json"):
+        root = self._active_root()
+        if not root.exists():
+            raise not_found("artifact", artifact_id)
+        for path in root.glob(f"*/{artifact_id}.json"):
             try:
                 artifact = Artifact.model_validate_json(path.read_text(encoding="utf-8"))
-                content = self.workspace / artifact.storage_uri
+                content = root / artifact.storage_uri
                 if content.exists() and content.is_file():
                     return content, artifact
             except (OSError, ValueError):

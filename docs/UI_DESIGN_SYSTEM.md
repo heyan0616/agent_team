@@ -1,4 +1,4 @@
-# Nexus 设计系统 — Blueprint Console · Mission Control
+# Crewvane 设计系统 — Blueprint Console · Mission Control
 
 > 版本：2026-12-24（v5.5 · Quick launch More options 样式修复；v5.4 · Tools 实现方式编辑器 / Library 稳定布局；Hive 保持 v5.1 的等大蜂巢 + 多圈 honeycomb + hover / focus spotlight 与 agent dossier）
 > 事实来源：`frontend/src/styles/tokens.css`（全部 token）与 `frontend/src/styles/field-console.css`（最后的视觉覆盖层）。
@@ -483,3 +483,10 @@ AppShell
 1. **补齐未接管的原生按钮样式**：`.more-toggle` 原先没有 CSS，在 Chrome 下呈系统灰底、2px outset 的默认按钮。现在两类 modal 共用同一条全宽虚线 disclosure 行：左侧 chevron + 12px 文案、`--field` 半透明底、9px 圆角；hover / `aria-expanded=true` 时边框转实线、背景为 `primary-softer`、文字提亮，chevron 旋转 180°。保留原有 `More options — title and input JSON` 文案与展开内容。
 2. **展开层级**：`.more-toggle + .form-grid { margin-top: 10px }`，Run title / Input JSON 继续走双列 `form-grid`（窄屏单列）。`RunLauncher` 补上 `aria-controls="launcher-more-options"` 对应的 `id`，供辅助技术关联。
 3. **验证 / 证据**：`npm run build` 通过；dark / light 两种主题下 1440 无横向溢出、body 无内部溢出、0 console/page error；截图 [dark](screenshots/quick-launch-more-options-1440-dark.png) / [light](screenshots/quick-launch-more-options-1440-light.png)。[TestRunDialog](../frontend/src/components/TestRunDialog.tsx) 的同一 `.more-toggle` 控件一并获得样式。
+
+## 19. v5.6 改动清单 · Runtime Deck 与 Agent 引擎切换
+
+1. **左下角从连接状态升级为 Runtime Deck**：`.runtime-deck` 在侧栏底部取代旧的单行 `.conn-card`，固定呈现两条实时状态（**Storage** 与 **Agent Engine**）、顶部 Crewvane Runtime 状态灯、底部版本号与 Recheck 按钮。每格由 14px 线框图标、等宽大写 kicker、可读 value、meta 与 5 格信号条组成；取真实 `/system/status`，ready / waiting / offline 由 `storage`、`agent_engine.available` 和 API 状态派生，不写死引擎或存储名称。
+2. **材质**：沿用 Blueprint Console 的 `--panel-2` / `--line` / `--primary` 变量、1px hairline、蓝色左边线、右上角定位括号和非常轻的 orb 呼吸；不加渐变、不使用重阴影。`@media (min-width:1081px)` 折叠侧栏只留两枚图标堆栈与底部指示点（title/aria-label 仍提供全文），小屏恢复展开。reduced-motion 关闭 orb 动画。
+3. **Agent Engine 是启动时选择**：`runtime.agent_engine=native|copilot`（`nexus serve --agent-engine`、`AVT_AGENT_ENGINE`）；UI 显示的是当前进程引擎，不做热切换。`copilot` 时显示检测到的 CLI 版本与 availability；原生显示 IN-PROCESS / LIVE。AgentForm 在 Copilot 引擎下显示仅该引擎生效的模型 / reasoning effort / context tier 三条带说明的字段（[截图](screenshots/agent-copilot-fields-1440-dark.png)）；WorkflowEditor 的 agent 节点 inspector 提供同名覆盖字段（不覆盖不显示或沿用 Agent，[截图](screenshots/workflow-copilot-overrides-1440-dark.png)）。
+4. **验证 / 证据**：Copilot CLI 引擎真实调用成功（`run_50a6bb3414`，GitHub Copilot CLI，`mai-code-2-flash`，COMPLETED）；1440 深色 `/` 截图 0 console error、runtime deck 文本为 `NEXUS RUNTIME | LIVE | STORAGE | Local Files | FILESYSTEM | AGENT ENGINE | Copilot CLI | CLI · 1.0.129 | Crewvane · v0.1.0 | RECHECK`，左下角 219×191；完整 [截图](screenshots/runtime-deck-copilot-1440-dark.png)、局部 [细节](screenshots/runtime-deck-copilot-detail-dark.png)。后端 113 passed / 3 skipped，`npm run build` 通过（1965 modules）。

@@ -2,6 +2,37 @@ runtime:
   # Workflow scheduler: "langgraph" (durable checkpoints, resumable) or
   # "legacy" (platform-native DAG loop fallback).
   workflow_runtime: langgraph
+  # Global agent engine for every agent invocation (direct, workflow, HIVE):
+  #   native  = Nexus' in-process agent loop (and optional Deep Agents harness)
+  #   copilot = the local GitHub Copilot CLI
+  # Select at startup with --agent-engine, AVT_AGENT_ENGINE, or this key.
+  agent_engine: native
+  copilot:
+    executable: copilot
+    # Empty = must be set per agent (or workflow node) before a Copilot run.
+    default_model: ""
+    default_reasoning_effort: ""
+    default_context_tier: ""
+    # Non-interactive CLI runs are denied tools unless they are approved.
+    # These defaults let a Nexus-invoked Copilot agent work autonomously;
+    # set any of them to false to run the CLI in a stricter permission mode.
+    allow_all_tools: true
+    allow_all_paths: true
+    allow_all_urls: true
+    no_ask_user: true
+    use_custom_instructions: false
+    extra_args: []
+    # Suggestions for the UI model picker. Actual availability depends on the
+    # signed-in GitHub Copilot plan; `auto` lets Copilot choose (no effort flag).
+    model_options:
+      - auto
+      - mai-code-2-flash
+      - gpt-6.2-sol
+      - gpt-5.3-codex
+      - claude-sonnet-5.5
+      - gemini-4-neon
+      - grok-4.7
+      - kimi-k3.1-pro
   max_concurrent_runs: 3
   max_parallel_nodes: 3
   max_steps_per_run: 80

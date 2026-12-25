@@ -6,6 +6,7 @@ from typing import Any
 
 from app import __version__
 from app.core.errors import AppError, validation_error
+from app.core.tenancy import app_root, current_scope
 
 EDITABLE = {
     "runtime": ["demo_pacing_ms", "max_inline_payload_chars", "max_concurrent_runs"],
@@ -32,7 +33,7 @@ class SystemService:
         }
 
     def _artifact_count(self) -> int:
-        root = self.platform.workspace / "artifacts"
+        root = self.platform.artifacts._active_root()
         if not root.exists():
             return 0
         count = 0
@@ -64,7 +65,8 @@ class SystemService:
             "note": getattr(scheduler, "note", "In-process scheduler"),
             "enabled": bool(p.config.get("scheduler.enabled", True)),
         }
-        storage_root = p.workspace
+        scope = current_scope()
+        storage_root = app_root(p.workspace, scope) if scope else p.workspace
         queue_cfg = runtime.get("queue") or {}
         if not isinstance(queue_cfg, dict):
             queue_cfg = {}
@@ -73,7 +75,7 @@ class SystemService:
         return {
             "status": "ok",
             "app": {
-                "name": p.config.get("app.name", "Nexus"),
+                "name": p.config.get("app.name", "Crewvane"),
                 "tagline": p.config.get("app.tagline", "Virtual Team OS"),
                 "version": __version__,
                 "checkpoint": "Phase 2G",
@@ -103,6 +105,7 @@ class SystemService:
                 "artifact_count": self._artifact_count(),
                 "writeable": os.access(storage_root, os.W_OK),
             },
+            "agent_engine": p.copilot_engine.status(),
             "scheduler": scheduler_status,
             "providers": providers,
             "profiles": profiles,
@@ -119,6 +122,7 @@ class SystemService:
     def config_view(self) -> dict[str, Any]:
         p = self.platform
         eff = p.config.effective(redact=True)
+        scope = current_scope()
         return {
             "config": eff["config"],
             "sources": eff["sources"],
@@ -126,6 +130,8 @@ class SystemService:
             "workspace_dir": str(p.workspace),
             "editable": EDITABLE,
             "online_editable": EDITABLE,
+            "scope": {"tenant_id": scope.tenant_id, "app_id": scope.app_id} if scope else None,
+            "preferences_path": str((app_root(p.workspace, scope) if scope else p.workspace) / "preferences.json"),
         }
 
     def update_config(self, patch: dict[str, Any]) -> dict[str, Any]:

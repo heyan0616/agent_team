@@ -1,11 +1,11 @@
-# Nexus — AI Virtual Team OS
+# Crewvane — AI Virtual Team OS
 
 > Phase 2A（LangGraph runtime）、2B（Deep Agents harness）、2C（React Flow workflow canvas）、
 > 2D（身份/工作空间、Webhook、MCP、HTTP 连接器）、2E（PostgreSQL、持久队列、独立 worker）、
 > 2F（高级 HIVE 拓扑、跨 Run 记忆、评测与质量门）与 2G（Docker Compose 交付、部署/恢复
 > runbook、部署拓扑图与最终回归）均已完成并通过自测，见 [Phase 2 roadmap](docs/PHASE2_ROADMAP.md)。
 
-Nexus 是一个本地优先的 AI 虚拟团队平台：把 **Agent、Skill、Tool、Workflow、HIVE** 做成可编辑、可校验、可观察、可审批的资产，并通过统一的 Run 生命周期与事件流驱动前端。默认完全离线可运行，内置的 **Studio Demo Engine** 会明确标注为演示引擎，不会伪装成真实模型。
+Crewvane 是一个本地优先的 AI 虚拟团队平台：把 **Agent、Skill、Tool、Workflow、HIVE** 做成可编辑、可校验、可观察、可审批的资产，并通过统一的 Run 生命周期与事件流驱动前端。默认完全离线可运行，内置的 **Studio Demo Engine** 会明确标注为演示引擎，不会伪装成真实模型。
 
 - 后端：FastAPI + Pydantic v2 + APScheduler + LangGraph（Workflow runtime）
 - 前端：React 18 + TypeScript + Vite（自定义设计令牌样式，字体与图标全部本地打包）
@@ -13,17 +13,19 @@ Nexus 是一个本地优先的 AI 虚拟团队平台：把 **Agent、Skill、Too
 - 实时：全局 WebSocket（Run 事件按 `sequence` 可重放）+ 会话 WebSocket
 - 控制面与集成：可选 Bearer Token 认证、用户/角色/工作空间与审计；HMAC Webhook 触发/订阅；MCP（stdio + Streamable HTTP）客户端与只读服务端；声明式 HTTP Tool 连接器
 
-更完整的架构、领域模型、API 与存储说明见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)、[docs/DOMAIN_MODEL.md](docs/DOMAIN_MODEL.md)、[docs/API.md](docs/API.md)、[docs/STORAGE.md](docs/STORAGE.md)、[docs/CONFIGURATION.md](docs/CONFIGURATION.md)。GitHub/Jira 配方见 [docs/CONNECTORS.md](docs/CONNECTORS.md)；容器部署与运维见 [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)；分阶段任务与验收证据在 [BACKLOG.md](BACKLOG.md)。
+更完整的架构、领域模型、API 与存储说明见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)、[docs/DOMAIN_MODEL.md](docs/DOMAIN_MODEL.md)、[docs/API.md](docs/API.md)、[docs/STORAGE.md](docs/STORAGE.md)、[docs/CONFIGURATION.md](docs/CONFIGURATION.md)。GitHub/Jira 配方见 [docs/CONNECTORS.md](docs/CONNECTORS.md)；容器部署与运维见 [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)；受限 Windows 环境的兼容实现与验证清单见 [docs/WINDOWS_COMPATIBILITY.md](docs/WINDOWS_COMPATIBILITY.md)；分阶段任务与验收证据在 [BACKLOG.md](BACKLOG.md)。
 
 ## 界面预览
 
-![Nexus Command Center — desktop](docs/screenshots/mission-control-dashboard-dark.png)
+![Crewvane Command Center — desktop](docs/screenshots/mission-control-dashboard-dark.png)
 
 ![HIVE 蜂巢画布 — 悬停 Agent 档案](docs/screenshots/mission-control-hive-hover-dark.png)
 
 ![Skill Studio — Files](docs/screenshots/skill-studio-files-1440-dark.png)
 
 ![Tools editor — searchable Builtin handler picker](docs/screenshots/tools-editor-handler-picker-1440-dark.png)
+
+![Runtime deck — Copilot CLI engine + local filesystem](docs/screenshots/runtime-deck-copilot-detail-dark.png)
 
 完整界面与验收截图见 [UI 设计系统](docs/UI_DESIGN_SYSTEM.md)；Skills 文件预览与示例见 [Skills](docs/SKILLS.md)。部署拓扑见 [nexus-deployment.svg](docs/diagrams/nexus-deployment.svg)。
 
@@ -47,8 +49,11 @@ uv pip install --python .venv/bin/python -e ".[redis]"
 # 2. 安装并构建前端（构建产物由后端一起托管）
 cd frontend && npm install && npm run build && cd ..
 
-# 3. 启动（默认 http://127.0.0.1:8000）
+# 3. 启动（默认 http://127.0.0.1:8000；默认 native 引擎）
 .venv/bin/nexus serve
+
+# 选择本机 GitHub Copilot CLI 引擎（需本机已安装并登录 copilot）
+.venv/bin/nexus serve --agent-engine copilot
 ```
 
 首次启动会自动写入一组可直接体验的演示资产：8 个 Agent、17 个 Skill（含 5 个 Skills 2.0 示例，覆盖 prompt-only、Inline Python 与三个 Handler）、6 个 Tool、4 个 Workflow、3 个 HIVE、12 个模板（覆盖 Product、Engineering、Content、Research、Game、Video、Investment、Learning、General 场景），并保留到 `workspace/`。如果希望从空白工作区开始：
@@ -62,6 +67,33 @@ cd frontend && npm install && npm run build && cd ..
 ```bash
 .venv/bin/nexus serve --port 8010
 ```
+
+### Windows 受限环境
+
+Windows 上不需要调用 `.venv/bin/...`，也可以用 `python.exe -m app.cli` 启动，避免依赖
+editable install 生成的命令 shim。PowerShell 从仓库根目录执行：
+
+```powershell
+py -3.11 -m venv .venv
+.venv\Scripts\python.exe -m pip install -e ".[dev]"
+
+cd frontend
+npm ci
+npm run build
+cd ..
+
+$env:PYTHONPATH = (Resolve-Path backend)
+.venv\Scripts\python.exe -m app.cli serve
+# 可选：Copilot CLI 引擎
+.venv\Scripts\python.exe -m app.cli serve --agent-engine copilot
+```
+
+公司策略如果拦截 `.node` 原生模块，前端无需额外切换：[frontend/package.json](frontend/package.json)
+已用 top-level `overrides` 将 Rollup、esbuild 固定到与 Vite 5.4 匹配的 WASM 包，lockfile
+也已从干净安装重新生成。Windows inline Skill 使用 pywin32 Job Object 施加 CPU、384 MiB
+内存和关闭即终止限制；`pywin32` 缺失或 Job Object 创建/绑定失败会返回
+`runtime_unavailable`，不会无约束执行用户代码。详细评估、已修正的两点以及真机验收清单见
+[docs/WINDOWS_COMPATIBILITY.md](docs/WINDOWS_COMPATIBILITY.md)。
 
 ### 开发模式
 
@@ -104,15 +136,17 @@ PostgreSQL 与 Redis 是**可选的扩容/持久化组合**，不是 Docker 模�
 - **Skills 2.0 / Skill Studio**：按 Agent Skills 包结构编辑 discovery（name / description / tags / license / compatibility / metadata / allowed tools）、playbook、`scripts/`、`references/` 与 `assets/` 文件；Files 默认使用带语法高亮 / Markdown / JSON / CSV / XLSX / 图片 / 二进制 hex 的类型化预览，可切回文本编辑；支持 prompt-only、受限 inline Python 子进程与可信 backend handler 三种执行模式，并可上传 / 保存二进制 base64 资产。可在未保存时校验与试运行；保存后的可执行 Skill 会作为 `skill__<slug>` 工具提供给 Agent，并以 tool Step 记录结果。Library 内置 5 个 `example-*` 示例，描述里写明各自包含的文件与执行模式（见 [Skills 2.0](docs/SKILLS.md#built-in-skills-20-examples)）。
 - **Workflow Builder**：DAG 画布/列表双视图、节点配置、连线、校验；支持 `agent`、`tool`、`condition`、`parallel`、`join`、`human_approval`、`subflow`、`transform`、`delay` 等节点。
 - **LangGraph runtime**：默认 `runtime.workflow_runtime=langgraph`；Workflow 通过编译后的 LangGraph `StateGraph` 执行，SQLite checkpointer 支持进程重启后从上次检查点恢复。
-- **Deep Agents harness**：Agent 可选 `harness: deep_agents`（默认 `native`）；通过真实的 `deepagents.create_deep_agent` 运行，Nexus 的工具有效范围、预算、步骤与事件仍由平台记录与约束；Studio 离线引擎与 OpenAI-compatible 模型均可用。
+- **Deep Agents harness**：Agent 可选 `harness: deep_agents`（默认 `native`）；通过真实的 `deepagents.create_deep_agent` 运行，Crewvane 的工具有效范围、预算、步骤与事件仍由平台记录与约束；Studio 离线引擎与 OpenAI-compatible 模型均可用。
+- **Agent 引擎（进程级）**：启动时用 `--agent-engine native|copilot`（或 `AVT_AGENT_ENGINE` / `runtime.agent_engine`）二选一。`copilot` 把 Agent、Workflow Agent 节点和 HIVE 成员统一交给本机 `copilot -p ... --output-format json`；每个 Agent 和 Workflow Agent 节点可设置并校验 `copilot_model`、`copilot_reasoning_effort`、`copilot_context_tier`，节点配置覆盖 Agent。左下角 Runtime Deck 显示实际存储后端与当前引擎（CLI 版本/可用性），不是静态文字。
 - **HIVE Builder**：coordinator / parallel specialist / review-debate / tournament / consensus / market 六种拓扑，成员选择、预算、轮次、交付物契约；高级拓扑由 LangGraph 状态图驱动并有界重规划。运行后展示任务板、协作消息、审查与最终报告。
 - **Run Center 与 Run Control Room**：实时状态与事件时间线、节点/Agent 轨迹、工具与审批、Artifact 内容、暂停/继续/取消/重试、审批决策；WebSocket 断线后按 `sequence` 回放，界面明确显示连接状态。
 - **Chat**：与团队顾问对话，生成团队 Blueprint 并应用到资产库；可讨论并创建新的 Workflow/HIVE 草案。
 - **Schedules**：间隔/固定时间/Cron 三类触发器，时区、并发/失败/错过策略，立即运行与启用/禁用。
 - **Settings**：运行参数在线更新（并发数、演示节奏、主题/动效偏好），模型/存储/安全配置只读展示，敏感信息永不回传。
-- **Control plane & integrations（2D）**：用户/角色/工作空间/Membership、Bearer Token（仅存哈希、可过期/撤销）、作用域与审计；签名入站 Webhook 触发 Agent/Workflow/HIVE，订阅出站运行事件；MCP stdio/Streamable HTTP 发现并导入工具，另可把 Nexus 以只读 MCP 服务端暴露；HTTP Tool 支持 `${ENV_VAR}` 凭据引用与域白名单。详见 [API](docs/API.md) 与 [连接器配方](docs/CONNECTORS.md)。
+- **Control plane & integrations（2D）**：用户/角色/工作空间/Membership、Bearer Token（仅存哈希、可过期/撤销）、作用域与审计；签名入站 Webhook 触发 Agent/Workflow/HIVE，订阅出站运行事件；MCP stdio/Streamable HTTP 发现并导入工具，另可把 Crewvane 以只读 MCP 服务端暴露；HTTP Tool 支持 `${ENV_VAR}` 凭据引用与域白名单。详见 [API](docs/API.md) 与 [连接器配方](docs/CONNECTORS.md)。
 - **Durability & scale-out（2E）**：可选 PostgreSQL 存储定义、Run 与事件；SQLite/PostgreSQL/Redis 原子 claim/lease 队列，支持重试、幂等键与心跳续租；`nexus worker` 可独立执行，支持优雅 drain。队列模式下暂停/取消/审批/输入跨进程生效，Worker 丢失后 LangGraph Workflow 从 checkpoint 恢复，非可恢复 Run 明确失败。配置与限制见 [扩容与持久执行](docs/SCALE_OUT.md)。
 - **Intelligence & evaluation（2F）**：Agent 可选择加入带显式命名空间与保留上限的跨 Run 记忆；模型 profile 可配置价格，Run 记录估算成本/延迟与 fallback；质量门支持必含词、任一关键词、禁用短语与最小长度，并可反馈重试；`/evaluations` 对离线确定性黄金任务执行 rubric 评分、成本/延迟统计、历史回归比较和 JSONL 导出。
+- **Tenants & Apps（Phase 3）**：一个 Tenant（沿用登录 Workspace）可拥有多个相互隔离的 App；通过 `/tenants` 管理页与顶栏 ScopeSwitcher 在 General 共享模板目录和某个 App 之间切换。定义、Run、会话、Artifact、配置、记忆、评测、日程、MCP/Webhook 与 LangGraph checkpoint 均按 App 隔离；PostgreSQL 迁移 003 为定义/Run/队列增加 tenant_id、app_id 与作用域唯一索引。详见 [TENANCY.md](docs/TENANCY.md)。
 
 界面支持深浅主题、响应式布局与降低动效偏好；所有状态与数字来自服务端实际响应，不使用伪造进度。
 
@@ -137,8 +171,8 @@ PostgreSQL 与 Redis 是**可选的扩容/持久化组合**，不是 Docker 模�
 
 完整的接口与操作路径见 `docs/API.md`；自动化验证记录见 `BACKLOG.md` 的分阶段验收证据。
 
-2026-12-24 最新实测：后端 `96 passed, 3 skipped`（跳过项为默认不连接的 PostgreSQL 集成测试；`test_skills.py` 覆盖 Skills 2.0、5 个内置示例与文件预览的二进制往返；`test_tools.py` 覆盖 handler 注册表、Python tool sandbox 与上下文相关的实现方式校验）；
-设置 `NEXUS_TEST_DATABASE_URL` 后 `backend/tests/test_queue.py` 为 `8 passed`，全量 PostgreSQL
+2026-12-25 最新实测：后端 `120 passed, 3 skipped`（跳过项为默认不连接的 PostgreSQL 集成测试；`test_copilot_engine.py` 覆盖 Copilot CLI 选项校验、引擎状态、工作流节点覆盖与假 CLI 参数/用量；`test_tenancy.py` 覆盖 Tenant/App CRUD、General 共享目录与 App 私有覆盖、Run/会话/日程/checkpoint/trace/队列 worker/MCP/Webhook/评测隔离；`test_windows_compat.py` 用假 pywin32 模块覆盖 Job Object 限制值、创建/绑定失败时 fail-closed、Windows 环境变量和不执行用户代码的不可用协议；`test_skills.py` 覆盖 Skills 2.0、5 个内置示例与文件预览的二进制往返；`test_tools.py` 覆盖 handler 注册表、Python tool sandbox 与上下文相关的实现方式校验）；
+设置 `NEXUS_TEST_DATABASE_URL` 后 `backend/tests/test_queue.py` 为 `11 passed`（含按 Tenant/App 分区的队列幂等键与旧 SQLite 队列表迁移），全量 PostgreSQL
 smoke 通过；`ruff check backend pyproject.toml` 通过；前端 `npm run build` 通过。Phase 2F 的
 记忆/评测/质量门/fallback 与高级 HIVE 拓扑由 `test_phase2f.py` + `test_phase2f_hive.py` 覆盖；
 浏览器冒烟中 `/evaluations` 离线运行 5 个黄金任务得到 5/5、平均 457 ms、估算成本 $0.001608，
@@ -168,17 +202,53 @@ LangChain ChatModel 离线适配器；OpenAI-compatible profile 走真实
 `ChatOpenAI`。Deep Agents 是可选的 `.[deepagents]` 安装项；缺失时会返回明确的
 `deep_agents_unavailable` 错误，不会静默回退到 native harness。
 
+## 可选：GitHub Copilot CLI 引擎
+
+选择 `copilot` 后，所有 Agent 调用都走同一套本机 CLI；不会混用 native loop 或
+Deep Agents harness。先在 shell 中完成 `copilot login`（凭据由 Copilot CLI 管理，
+Crewvane 不读取或保存 GitHub Token），再选择引擎：
+
+```bash
+copilot --version
+.venv/bin/nexus serve --agent-engine copilot
+
+# 校验时也可显式指定同一引擎
+.venv/bin/nexus validate --agent-engine copilot
+```
+
+等价配置：`configs/runtime.yaml` 的 `runtime.agent_engine: copilot`，或环境变量
+`AVT_AGENT_ENGINE=copilot`；`runtime.copilot.executable` 可指定 CLI 路径。
+`runtime.copilot.default_model` 默认为空，必须在 Agent 或 workflow 的 agent 节点
+显式选择模型；`nexus validate --agent-engine copilot` 会对缺失模型报错。
+
+每个 Agent 的 Copilot 参数在 Agent editor 配置：`copilot_model`（模型，如
+`auto` 或账号可用的模型 ID）、`copilot_reasoning_effort`
+（`none|minimal|low|medium|high|xhigh|max`）、`copilot_context_tier`
+（`default|long_context`）。Workflow 的 agent 节点有对应的节点级覆盖
+（`config.copilot_model` 等）；HIVE 成员沿用 Agent 设置。`auto` 由 Copilot
+选择模型，CLI 不接受同时设置 reasoning effort，Crewvane 会按该规则校验。
+实际可用模型由登录账号的 Copilot 计划决定（CLI 对不可用模型返回
+`Model ... is not available`）；UI 的模型候选项来自
+`runtime.copilot.model_options`，只是建议列表。非交互 CLI 默认通过
+`allow_all_tools/paths/urls` 与 `no_ask_user` 自主执行；需要更严格权限时在
+`runtime.copilot` 中关闭它们，并可追加 `extra_args`。
+
+每次调用仍由 Crewvane 创建 Agent Step 与 Model Step、记录 token/premium requests、
+计入 Run 预算并进入事件流；CLI 自己执行其工具。左下角 Runtime Deck 实时显示
+存储后端（`filesystem` → Local Files，后端 PostgreSQL → PostgreSQL）与引擎状态，
+点击可重新检查。
+
 ## 存储、PostgreSQL 与持久队列（2E）
 
-- 定义与日程：`workspace/{agents,skills,tools,workflows,hives,schedules,templates}`，人工可读、原子写入、版本递增。
-- 运行：`workspace/runs/<run_id>/run.json` 与 `events.jsonl`；会话：`workspace/conversations/<id>/`；产物：`workspace/artifacts/<run_id>/`。
-- LangGraph checkpoint：`workspace/checkpoints/langgraph.sqlite`（`thread_id` 为 Run ID）。Workflow 运行在默认配置下会从最后一个 checkpoint 恢复；在途节点按 at-least-once 语义可能重新执行。HIVE、显式选择 legacy runtime 或 `storage.checkpoints.backend=memory` 的 Run 无法恢复，会以明确原因失败。
-- 控制面/集成状态：`workspace/security/{state.json,audit.jsonl}`、`workspace/webhooks/{state.json,secrets.json,deliveries.json}`、`workspace/mcp/state.json`。Token 只保存哈希；Webhook secret 与 MCP 环境值不进入 Run 快照或 API 列表。
+- 定义与日程：General 为 `workspace/{agents,skills,tools,workflows,hives,schedules,templates}`；选择 App 后为 `workspace/tenants/<tenant_id>/apps/<app_id>/` 下同名结构。人工可读、原子写入、版本递增。General 对所有 App 可见但只读，App 私有定义可按 slug 覆盖同名 General 定义。
+- 运行：`workspace/runs/<run_id>/run.json` 与 `events.jsonl`；会话：`workspace/conversations/<id>/`；产物：`workspace/artifacts/<run_id>/`。以上在 App 作用域下同样位于该 App 私有根目录。
+- LangGraph checkpoint：General 为 `workspace/checkpoints/langgraph.sqlite`（`thread_id` 为 Run ID），App 为其私有根下的 `checkpoints/langgraph.sqlite`。Workflow 运行在默认配置下会从最后一个 checkpoint 恢复；在途节点按 at-least-once 语义可能重新执行。HIVE、显式选择 legacy runtime 或 `storage.checkpoints.backend=memory` 的 Run 无法恢复，会以明确原因失败。
+- 控制面/集成状态：`workspace/security/{state.json,audit.jsonl}` 是全局控制面；`webhooks/{state.json,secrets.json,deliveries.json}`、`mcp/state.json`、`evaluations/`、`memory/` 与 `preferences.json` 在 App 作用域下分别写入各 App 私有根。Token 只保存哈希；Webhook secret 与 MCP 环境值不进入 Run 快照或 API 列表。
 - PostgreSQL（可选，默认关闭）：安装 `.[postgres]` 并设置 `DATABASE_URL`，先用
   `.venv/bin/nexus migrate-postgres --dsn ...` 导入本地定义/模板/日程，再在
   `configs/storage.yaml` 打开 `postgres.enabled`。`PostgresDefinitionStore` 与
   `PostgresRunRepository` 会接管定义、Run 与事件；迁移 SQL 位于
-  `migrations/postgres/`（001 初始 + 002 Phase 2E），启动时按顺序幂等应用。
+  `migrations/postgres/`（001 初始 + 002 Phase 2E + 003 Tenant/App scope），启动时按顺序幂等应用。
 - 持久队列（可选，默认关闭）：`configs/runtime.yaml` 的 `runtime.queue.enabled`
   可切换 SQLite（默认）、PostgreSQL 或 Redis；`embedded_worker: false` 时用
   `.venv/bin/nexus worker` 独立消费。支持原子 claim/lease、心跳续租、重试、
@@ -186,6 +256,14 @@ LangChain ChatModel 离线适配器；OpenAI-compatible profile 走真实
   丢失后仅 LangGraph Workflow 可从 checkpoint 恢复，HIVE/Agent 等会明确失败。
   调度器仍只在 API 进程内运行且无 leader 选举；会话、Artifact、checkpoint 与
   安全/集成状态仍在本地工作区文件系统。完整配置与操作见 [docs/SCALE_OUT.md](docs/SCALE_OUT.md)。
+
+## 租户与 App 隔离（Phase 3）
+
+- 一个租户仍是既有的登录 Workspace（`ws_…`），可拥有多个 App（`app_…`）；每个新租户自带 Default App。进入 `/tenants`（侧栏 Tenants & Apps）可创建、编辑、启用/停用、删除租户/App，或在卡片上 Open App 切换作用域。
+- 顶栏 ScopeSwitcher 可选 `General catalog` 或可见租户的 App；选择后的 `{tenant_id, app_id}` 存在 `localStorage["nexus.app.scope"]`，REST 请求带 `X-Tenant-Id`/`X-App-Id`，WebSocket 带 `tenant_id`/`app_id` query。两个 header 必须同时提供：只给一个 400 `scope_required`，非成员租户 403 `scope_forbidden`，App 不属于租户 404 `app_not_found`，App 已停用 403 `app_disabled`。
+- 数据目录：General 沿用 `workspace/...`；App 私有根为 `workspace/tenants/<tenant_id>/apps/<app_id>/`。在 App 作用域写/删 General 定义返回 409 `shared_definition_read_only`。`platform.defs` 由 ScopedDefinitionStore 叠加私有与共享定义；Run/Conversation 仓储、Artifact、Memory、Evaluation、MCP、Webhook、Config、LangGraph checkpoint、trace journal 均按当前 scope 路由。队列任务与 Run 记录持久化 scope，独立 worker 会恢复该 scope；调度器按 General + 每个 enabled App 分区同步/触发；幂等键按 tenant/app 唯一。
+- PostgreSQL 迁移 003_tenants_apps.sql 为 definitions/versions/templates/schedules/conversations/messages/runs/run_events/artifacts/queue_jobs 加 tenant_id/app_id，并把 slug 与幂等键唯一约束改为按 scope；旧行默认 general。完整数据路径、API、边界与验证见 [TENANCY.md](docs/TENANCY.md)。
+- 边界：删除租户/App 只移除控制面登记，不递归删除其数据文件；用户、成员、Token、审计与 App 注册表是全局控制面（tenant 级权限，非 App 级 RBAC）。`workspace_id` 保留为 Run 的旧 owner 字段，隔离边界是 `tenant_id`/`app_id`。
 
 ## 记忆、质量门与评测（2F）
 
@@ -215,6 +293,7 @@ LangChain ChatModel 离线适配器；OpenAI-compatible profile 走真实
 - Workflow 支持重启续跑（at-least-once 在途节点）；HIVE 的暂停、取消、审批是协作式检查点，重启时仍按明确原因失败。
 - `subflow` 节点已开放执行；工作流和 HIVE 的节点/编排契约保持一致。
 - Deep Agents harness 需要可选依赖 `.[deepagents]`，当前仅用于 Agent 定义，不会绕过平台预算、工具有效范围与事件记录。
+- 进程级 `agent_engine` 一旦启动就固定为 `native` 或 `copilot` 之一；切换需要重启（同一进程不会混用）。`copilot` 模式的模型/思考程度/上下文参数由本机 Copilot 账号与 CLI 决定，实际可用的显式模型取决于订阅；`auto` 不能与 reasoning effort 同用。CLI 的写路径、URL 与工具权限由 `runtime.copilot` 权限开关和 `extra_args` 决定，默认选项允许其自主执行。
 - 控制面认证默认关闭（`configs/security.yaml: security.auth_enabled: false`，启用后需 `Authorization: Bearer` 或 CLI 引导 Token）；角色/工作空间/Token/Webhook/MCP 的管理目前通过 API/CLI，Settings 页面仍是只读配置展示。MCP 客户端依赖可选的 `.[integrations]`。
 - Phase 2G 已完成：多阶段 Dockerfile、base Compose（API + worker）与 PostgreSQL/Redis overlays、部署/恢复 runbook 和部署拓扑图均已验证。容器化交付面向单台 Docker host；调度器仍是单 API 进程且无 leader 选举，Redis/PostgreSQL 队列的 checkpoint、Artifact、会话与安全状态仍需共享同一工作区。
 - 默认演示引擎产出确定性的角色化示例内容，不代表真实调研或外部事实。
@@ -235,7 +314,7 @@ LangChain ChatModel 离线适配器；OpenAI-compatible profile 走真实
   认证按配置 opt-in；Run/Definition/会话/日程等按工作空间隔离。WebhookService 提供
   HMAC 入站触发和出站事件订阅，`WebhookDelivery` 持久化投递结果。McpService 支持
   stdio 与 Streamable HTTP 的服务端注册、发现和导入，导入工具复用 ToolRuntime 的
-  允许列表、审批与事件约定；`nexus mcp-server` 暴露只读的 Nexus 查询工具。
+  允许列表、审批与事件约定；`nexus mcp-server` 暴露只读的 Crewvane 查询工具。
   HTTP Tool 支持 `${ENV}` 凭据解析与精确域名白名单，GitHub/Jira 配方使用同一机制。
 - **Durability & scale-out（已完成 2E）**：可选 PostgreSQL 存储定义与 Run/事件；
   `SQLiteJobQueue`/`PostgresJobQueue`/`RedisJobQueue` 提供原子 claim/lease、重试、

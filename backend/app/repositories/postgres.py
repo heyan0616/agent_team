@@ -61,8 +61,27 @@ class PostgresRepository:
         return psycopg.connect(self.dsn, row_factory=dict_row)
 
     def ensure_schema(self) -> None:
-        """Apply every versioned migration (idempotent SQL, safe on boot)."""
+        """Apply only migrations not yet recorded as applied (safe on boot).
+
+        Migration SQL is idempotent, but migrations are incremental: replaying
+        002 after 003 would recreate the legacy unscoped unique index, which
+        can legitimately fail once two Apps share an idempotency key.  Honor
+        the ``schema_migrations`` ledger and execute each file once.
+        """
+        with self._connect() as conn:
+            conn.execute(
+                """CREATE TABLE IF NOT EXISTS schema_migrations (
+                       version TEXT PRIMARY KEY,
+                       applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                   )"""
+            )
+            applied = {
+                str(row["version"])
+                for row in conn.execute("SELECT version FROM schema_migrations").fetchall()
+            }
         for path in migration_paths():
+            if path.stem in applied:
+                continue
             sql = path.read_text(encoding="utf-8")
             with self._connect() as conn:
                 conn.execute(sql)
@@ -100,15 +119,19 @@ class PostgresRepository:
     def _upsert_definition(self, conn: Any, kind: str, model: Any) -> None:
         payload = self._json(model.model_dump(mode="json"))
         version = str(getattr(model, "version", "1"))
+        tenant_id = str(getattr(model, "tenant_id", "general") or "general")
+        app_id = str(getattr(model, "app_id", "general") or "general")
         conn.execute(
             """
-            INSERT INTO definitions (kind, id, slug, name, version, enabled, payload, created_at, updated_at)
-            VALUES (%s, %s, %s, %s, %s, %s, %s::jsonb, %s, %s)
+            INSERT INTO definitions (tenant_id, app_id, kind, id, slug, name, version, enabled, payload, created_at, updated_at)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s::jsonb, %s, %s)
             ON CONFLICT (kind, id) DO UPDATE SET
+                tenant_id = EXCLUDED.tenant_id, app_id = EXCLUDED.app_id,
                 slug = EXCLUDED.slug, name = EXCLUDED.name, version = EXCLUDED.version,
                 enabled = EXCLUDED.enabled, payload = EXCLUDED.payload, updated_at = EXCLUDED.updated_at
             """,
             (
+                tenant_id, app_id,
                 kind,
                 model.id,
                 getattr(model, "slug", "") or model.id,
@@ -122,22 +145,25 @@ class PostgresRepository:
         )
         conn.execute(
             """
-            INSERT INTO definition_versions (kind, id, version, payload)
-            VALUES (%s, %s, %s, %s::jsonb)
+            INSERT INTO definition_versions (tenant_id, app_id, kind, id, version, payload)
+            VALUES (%s, %s, %s, %s, %s, %s::jsonb)
             ON CONFLICT (kind, id, version) DO NOTHING
             """,
-            (kind, model.id, version, payload),
+            (tenant_id, app_id, kind, model.id, version, payload),
         )
 
     def _upsert_template(self, conn: Any, template: Any) -> None:
         conn.execute(
             """
-            INSERT INTO templates (id, slug, name, payload, updated_at)
-            VALUES (%s, %s, %s, %s::jsonb, NOW())
-            ON CONFLICT (id) DO UPDATE SET slug = EXCLUDED.slug, name = EXCLUDED.name,
+            INSERT INTO templates (tenant_id, app_id, id, slug, name, payload, updated_at)
+            VALUES (%s, %s, %s, %s, %s, %s::jsonb, NOW())
+            ON CONFLICT (id) DO UPDATE SET tenant_id = EXCLUDED.tenant_id, app_id = EXCLUDED.app_id,
+                slug = EXCLUDED.slug, name = EXCLUDED.name,
                 payload = EXCLUDED.payload, updated_at = NOW()
             """,
             (
+                str(getattr(template, "tenant_id", "general") or "general"),
+                str(getattr(template, "app_id", "general") or "general"),
                 template.id,
                 getattr(template, "slug", "") or template.id,
                 template.name,
@@ -148,11 +174,12 @@ class PostgresRepository:
     def _upsert_schedule(self, conn: Any, schedule: Any) -> None:
         conn.execute(
             """
-            INSERT INTO schedules (id, slug, name, target_id, target_type, enabled, trigger_type,
+            INSERT INTO schedules (tenant_id, app_id, id, slug, name, target_id, target_type, enabled, trigger_type,
                                    trigger_config, payload, created_at, updated_at, next_run_at,
                                    last_run_at, last_run_id, last_status)
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s::jsonb, %s::jsonb, %s, %s, %s, %s, %s, %s)
-            ON CONFLICT (id) DO UPDATE SET slug = EXCLUDED.slug, name = EXCLUDED.name,
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s::jsonb, %s::jsonb, %s, %s, %s, %s, %s, %s)
+            ON CONFLICT (id) DO UPDATE SET tenant_id = EXCLUDED.tenant_id, app_id = EXCLUDED.app_id,
+                slug = EXCLUDED.slug, name = EXCLUDED.name,
                 target_id = EXCLUDED.target_id, target_type = EXCLUDED.target_type,
                 enabled = EXCLUDED.enabled, trigger_type = EXCLUDED.trigger_type,
                 trigger_config = EXCLUDED.trigger_config, payload = EXCLUDED.payload,
@@ -161,6 +188,8 @@ class PostgresRepository:
                 last_status = EXCLUDED.last_status
             """,
             (
+                str(getattr(schedule, "tenant_id", "general") or "general"),
+                str(getattr(schedule, "app_id", "general") or "general"),
                 schedule.id,
                 getattr(schedule, "slug", "") or schedule.id,
                 schedule.name,
@@ -219,8 +248,9 @@ class PostgresDefinitionStore:
     process immediately sees edits made by the first.
     """
 
-    def __init__(self, repository: PostgresRepository) -> None:
+    def __init__(self, repository: PostgresRepository, scope: Any = None) -> None:
         self.repo = repository
+        self.scope = scope  # None = unscoped general store; Scope = private App store
 
     # ── helpers ──────────────────────────────────────────────────────────
     @staticmethod
@@ -229,23 +259,32 @@ class PostgresDefinitionStore:
             raise AppError("unknown_kind", f"Unknown definition kind: {kind}", 400)
 
     def _rows(self, kind: str, *, slug: str | None = None) -> list[Any]:
+        scope_sql, scope_args = "", ()
+        if self.scope is not None:
+            scope_sql = " WHERE tenant_id = %s AND app_id = %s"
+            scope_args = (self.scope.tenant_id, self.scope.app_id)
         with self.repo._connect() as conn:
             if kind == "templates":
-                rows = conn.execute("SELECT payload FROM templates ORDER BY name").fetchall()
+                rows = conn.execute("SELECT payload FROM templates" + scope_sql + " ORDER BY name", scope_args).fetchall()
             elif kind == "schedules":
                 if slug is None:
-                    rows = conn.execute("SELECT payload FROM schedules ORDER BY name").fetchall()
+                    rows = conn.execute("SELECT payload FROM schedules" + scope_sql + " ORDER BY name", scope_args).fetchall()
                 else:
-                    rows = conn.execute("SELECT payload FROM schedules WHERE slug = %s", (slug,)).fetchall()
+                    joiner = " AND" if scope_sql else " WHERE"
+                    rows = conn.execute(
+                        "SELECT payload FROM schedules" + scope_sql + joiner + " slug = %s", scope_args + (slug,)
+                    ).fetchall()
             elif slug is None:
+                joiner = " AND" if scope_sql else " WHERE"
                 rows = conn.execute(
-                    "SELECT payload FROM definitions WHERE kind = %s ORDER BY created_at, id",
-                    (kind,),
+                    "SELECT payload FROM definitions" + scope_sql + joiner + " kind = %s ORDER BY created_at, id",
+                    scope_args + (kind,),
                 ).fetchall()
             else:
+                joiner = " AND" if scope_sql else " WHERE"
                 rows = conn.execute(
-                    "SELECT payload FROM definitions WHERE kind = %s AND slug = %s",
-                    (kind, slug),
+                    "SELECT payload FROM definitions" + scope_sql + joiner + " kind = %s AND slug = %s",
+                    scope_args + (kind, slug),
                 ).fetchall()
         return rows
 
@@ -258,6 +297,12 @@ class PostgresDefinitionStore:
             models.append(KINDS[kind].model_validate(payload))
         if kind == "schedules":
             models.sort(key=lambda model: model.name.lower())
+        if self.scope is not None:
+            models = [
+                model for model in models
+                if getattr(model, "tenant_id", "general") == self.scope.tenant_id
+                and getattr(model, "app_id", "general") == self.scope.app_id
+            ]
         return models
 
     def list(self, kind: str) -> list[Any]:
@@ -307,6 +352,9 @@ class PostgresDefinitionStore:
     def create(self, kind: str, payload: Any) -> Any:
         self._check_kind(kind)
         raw = payload.model_dump() if hasattr(payload, "model_dump") else dict(payload)
+        if self.scope is not None:
+            raw["tenant_id"] = self.scope.tenant_id
+            raw["app_id"] = self.scope.app_id
         if kind == "templates":
             raw.setdefault("id", f"tpl_{os.urandom(4).hex()}")
             model = TemplatePack.model_validate(raw)
@@ -370,8 +418,22 @@ class PostgresDefinitionStore:
 
     def replace_templates(self, items: list[Any]) -> None:
         with self.repo._connect() as conn:
-            conn.execute("DELETE FROM templates")
+            if self.scope is None:
+                conn.execute("DELETE FROM templates")
+            else:
+                rows = conn.execute("SELECT id, payload FROM templates").fetchall()
+                for row in rows:
+                    payload = row["payload"]
+                    if isinstance(payload, str):
+                        payload = json.loads(payload)
+                    if (payload or {}).get("tenant_id", "general") == self.scope.tenant_id and \
+                            (payload or {}).get("app_id", "general") == self.scope.app_id:
+                        conn.execute("DELETE FROM templates WHERE id = %s", (row["id"],))
             for template in items:
+                if self.scope is not None:
+                    template = template.model_copy(update={
+                        "tenant_id": self.scope.tenant_id, "app_id": self.scope.app_id,
+                    })
                 self.repo._upsert_template(conn, template)
 
 
@@ -436,10 +498,10 @@ class PostgresRunRepository:
                     id, orchestration_type, target_id, target_slug, target_name, target_version,
                     status, title, task, input, definition_snapshot, result, error, payload,
                     source, workspace_id, created_by, idempotency_key, created_at, updated_at,
-                    started_at, finished_at
+                    started_at, finished_at, tenant_id, app_id
                 ) VALUES (
                     %s, %s, %s, %s, %s, %s, %s, %s, %s, %s::jsonb, %s::jsonb, %s::jsonb,
-                    %s::jsonb, %s::jsonb, %s, %s, %s, %s, %s, %s, %s, %s
+                    %s::jsonb, %s::jsonb, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s
                 )
                 ON CONFLICT (id) DO UPDATE SET
                     orchestration_type = EXCLUDED.orchestration_type,
@@ -451,7 +513,8 @@ class PostgresRunRepository:
                     source = EXCLUDED.source, workspace_id = EXCLUDED.workspace_id,
                     created_by = EXCLUDED.created_by, idempotency_key = EXCLUDED.idempotency_key,
                     updated_at = EXCLUDED.updated_at, started_at = EXCLUDED.started_at,
-                    finished_at = EXCLUDED.finished_at
+                    finished_at = EXCLUDED.finished_at,
+                    tenant_id = EXCLUDED.tenant_id, app_id = EXCLUDED.app_id
                 """,
                 (
                     run.id, str(run.orchestration_type), run.target_id, run.target_slug,
@@ -460,6 +523,7 @@ class PostgresRunRepository:
                     self.repo._json(run.result), self.repo._json(run.error), payload,
                     run.source, run.workspace_id, run.created_by, run.idempotency_key,
                     run.created_at, updated_at, run.started_at, run.finished_at,
+                    getattr(run, "tenant_id", "general"), getattr(run, "app_id", "general"),
                 ),
             )
         self._remember(run)

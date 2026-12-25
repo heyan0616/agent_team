@@ -31,6 +31,7 @@ from app.core.auth import (
     set_current_principal,
 )
 from app.core.errors import AppError, not_found, validation_error
+from app.core.tenancy import app_root, current_scope
 from app.core.utils import utcnow
 from app.domain.models import (
     Principal,
@@ -75,21 +76,56 @@ def sign_webhook(secret: str, timestamp: str, body: bytes) -> str:
 class WebhookService:
     def __init__(self, platform: Any) -> None:
         self.platform = platform
-        self.root = Path(platform.workspace) / "webhooks"
-        self.root.mkdir(parents=True, exist_ok=True)
-        try:
-            os.chmod(self.root, 0o700)
-        except OSError:  # pragma: no cover - platform dependent
-            pass
-        self.state_path = self.root / "state.json"
-        self.secrets_path = self.root / "secrets.json"
-        self.state = self._load_state()
-        self._secrets = self._load_secrets()
+        self._states: dict[str, WebhookState] = {}
+        self._secret_maps: dict[str, dict[str, str]] = {}
         self._delivery_tasks: set[asyncio.Task[Any]] = set()
-        if not self.state_path.exists():
-            self._save_state()
+        # General-scope state is created eagerly for legacy deployments.
+        _ = self.state
 
     # ── persistence ─────────────────────────────────────────────────────
+
+    @property
+    def root(self) -> Path:
+        scope = current_scope()
+        if scope is None:
+            return Path(self.platform.workspace) / "webhooks"
+        return app_root(self.platform.workspace, scope) / "webhooks"
+
+    @property
+    def state_path(self) -> Path:
+        return self.root / "state.json"
+
+    @property
+    def secrets_path(self) -> Path:
+        return self.root / "secrets.json"
+
+    def _ensure_root(self) -> None:
+        root = self.root
+        root.mkdir(parents=True, exist_ok=True)
+        try:
+            os.chmod(root, 0o700)
+        except OSError:  # pragma: no cover - platform dependent
+            pass
+
+    @property
+    def state(self) -> WebhookState:
+        path = self.state_path
+        key = str(path)
+        if key not in self._states:
+            self._ensure_root()
+            self._states[key] = self._load_state()
+            if not path.exists():
+                self._save_state()
+        return self._states[key]
+
+    @property
+    def _secrets(self) -> dict[str, str]:
+        path = self.secrets_path
+        key = str(path)
+        if key not in self._secret_maps:
+            self._ensure_root()
+            self._secret_maps[key] = self._load_secrets()
+        return self._secret_maps[key]
 
     def _load_state(self) -> WebhookState:
         if not self.state_path.exists():

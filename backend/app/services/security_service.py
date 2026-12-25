@@ -29,6 +29,9 @@ from app.core.auth import (
 from app.core.errors import AppError, not_found, validation_error
 from app.core.utils import slugify, utcnow
 from app.domain.models import (
+    App,
+    AppCreate,
+    AppUpdate,
     AuditEntry,
     Membership,
     MembershipCreate,
@@ -43,11 +46,13 @@ from app.domain.models import (
     UserUpdate,
     Workspace,
     WorkspaceCreate,
+    WorkspaceUpdate,
 )
 
 logger = logging.getLogger("nexus.security")
 
 DEFAULT_WORKSPACE_ID = "ws_default"
+DEFAULT_APP_ID = "app_default"
 DEFAULT_ADMIN_ID = "usr_local_admin"
 _SENSITIVE_PARTS = (
     "token", "secret", "password", "authorization", "api_key", "apikey",
@@ -102,6 +107,7 @@ def sanitize_audit_detail(value: Any, depth: int = 0) -> Any:
 class SecurityState(BaseModel):
     version: int = 1
     workspaces: list[Workspace] = Field(default_factory=list)
+    apps: list[App] = Field(default_factory=list)
     users: list[User] = Field(default_factory=list)
     memberships: list[Membership] = Field(default_factory=list)
     tokens: list[TokenRecord] = Field(default_factory=list)
@@ -152,6 +158,17 @@ class SecurityService:
                 user_id=DEFAULT_ADMIN_ID, workspace_id=DEFAULT_WORKSPACE_ID, role="admin",
             ))
             changed = True
+        for workspace in self.state.workspaces:
+            if not any(a.tenant_id == workspace.id for a in self.state.apps):
+                if workspace.id == DEFAULT_WORKSPACE_ID:
+                    app = App(id=DEFAULT_APP_ID, app_id=DEFAULT_APP_ID, tenant_id=workspace.id,
+                              name="Default App", slug="default",
+                              description="Default app for the local workspace")
+                else:
+                    app = App(tenant_id=workspace.id, name="Default App", slug="default",
+                              description="Default app for this tenant")
+                self.state.apps.append(app)
+                changed = True
         if changed:
             self._save()
 
@@ -406,12 +423,149 @@ class SecurityService:
         )
         self.state.workspaces.append(workspace)
         self.state.memberships.append(Membership(user_id=owner_id, workspace_id=workspace.id, role="admin"))
+        self.state.apps.append(App(tenant_id=workspace.id, name="Default App", slug="default",
+                                   description=f"Default app for {workspace.name}"))
         self._save()
         self.audit(
             "workspace.created", actor=actor, workspace_id=workspace.id,
             resource_type="workspace", resource_id=workspace.id, detail={"name": workspace.name, "slug": slug},
         )
         return workspace
+
+    def update_workspace(self, workspace_id: str, payload: "WorkspaceUpdate",
+                         *, actor: Principal | None = None) -> Workspace:
+        self._require_workspace_admin(actor)
+        workspace = self._workspace(workspace_id)
+        if actor is not None and not self._has_workspace_admin_membership(actor, workspace_id):
+            raise forbidden("You are not an admin of the target tenant")
+        data = payload.model_dump(exclude_unset=True)
+        if "name" in data:
+            name = (data["name"] or "").strip()
+            if not name:
+                raise validation_error("A workspace name is required")
+            workspace.name = name[:120]
+        if "slug" in data and data["slug"] is not None:
+            slug = slugify(data["slug"], "workspace")
+            if any(w.id != workspace.id and w.slug == slug for w in self.state.workspaces):
+                raise AppError("workspace_conflict", f"Workspace '{slug}' already exists", 409)
+            workspace.slug = slug
+        if "description" in data and data["description"] is not None:
+            workspace.description = str(data["description"])[:500]
+        workspace.updated_at = utcnow()
+        self._save()
+        self.audit("workspace.updated", actor=actor, workspace_id=workspace.id,
+                   resource_type="workspace", resource_id=workspace.id,
+                   detail={"name": workspace.name, "slug": workspace.slug})
+        return workspace
+
+    def delete_workspace(self, workspace_id: str, *, actor: Principal | None = None) -> Workspace:
+        """Delete an empty tenant.
+
+        The local bootstrap tenant is protected.  Apps must be explicitly
+        removed first so nobody accidentally hides an entire data tree from
+        the control plane.  Tokens and memberships tied to the tenant go too.
+        """
+        self._require_workspace_admin(actor)
+        workspace = self._workspace(workspace_id)
+        if workspace.id == DEFAULT_WORKSPACE_ID:
+            raise AppError("workspace_protected", "The local default tenant cannot be deleted", 409)
+        if actor is not None and not self._has_workspace_admin_membership(actor, workspace_id):
+            raise forbidden("You are not an admin of the target tenant")
+        apps = [app for app in self.state.apps if app.tenant_id == workspace_id]
+        if apps:
+            raise AppError(
+                "tenant_has_apps",
+                "Delete every App in this tenant before deleting the tenant",
+                409,
+                {"apps": [{"id": app.id, "name": app.name} for app in apps]},
+            )
+        self.state.workspaces = [item for item in self.state.workspaces if item.id != workspace_id]
+        self.state.memberships = [item for item in self.state.memberships if item.workspace_id != workspace_id]
+        self.state.tokens = [item for item in self.state.tokens if item.workspace_id != workspace_id]
+        self._save()
+        self.audit("workspace.deleted", actor=actor, workspace_id=workspace_id,
+                   resource_type="workspace", resource_id=workspace_id,
+                   detail={"name": workspace.name, "slug": workspace.slug})
+        return workspace
+
+    # ── apps (one tenant may own many independent apps) ─────────────────
+
+    def _app(self, app_id: str) -> App:
+        app = next((a for a in self.state.apps if a.id == app_id), None)
+        if app is None:
+            raise not_found("app", app_id)
+        return app
+
+    def list_apps(self, *, tenant_id: str | None = None,
+                  actor: Principal | None = None) -> list[App]:
+        allowed = {w.id for w in self.list_workspaces(actor=actor)} if actor is not None else None
+        result = list(self.state.apps)
+        if tenant_id is not None:
+            if allowed is not None and tenant_id not in allowed:
+                return []
+            result = [a for a in result if a.tenant_id == tenant_id]
+        elif allowed is not None:
+            result = [a for a in result if a.tenant_id in allowed]
+        return result
+
+    def create_app(self, payload: AppCreate, *, actor: Principal | None = None) -> App:
+        self._require_workspace_admin(actor)
+        tenant_id = (payload.tenant_id or (actor.workspace_id if actor else DEFAULT_WORKSPACE_ID)).strip()
+        self._workspace(tenant_id)
+        if actor is not None and not self._has_workspace_admin_membership(actor, tenant_id):
+            raise forbidden("You are not an admin of the target tenant")
+        name = (payload.name or "").strip()
+        if not name:
+            raise validation_error("An app name is required")
+        slug = slugify(payload.slug or name, "app")
+        if any(a.tenant_id == tenant_id and a.slug == slug for a in self.state.apps):
+            raise AppError("app_conflict", f"App slug '{slug}' already exists in this tenant", 409)
+        app = App(tenant_id=tenant_id, name=name[:120], slug=slug,
+                  description=(payload.description or "")[:500], icon=(payload.icon or "")[:40])
+        self.state.apps.append(app)
+        self._save()
+        self.audit("app.created", actor=actor, workspace_id=tenant_id,
+                   resource_type="app", resource_id=app.id,
+                   detail={"name": app.name, "slug": app.slug, "tenant_id": tenant_id})
+        return app
+
+    def update_app(self, app_id: str, payload: AppUpdate, *, actor: Principal | None = None) -> App:
+        self._require_workspace_admin(actor)
+        app = self._app(app_id)
+        if actor is not None and not self._has_workspace_admin_membership(actor, app.tenant_id):
+            raise forbidden("You are not an admin of the target tenant")
+        data = payload.model_dump(exclude_unset=True)
+        if "name" in data:
+            name = (data["name"] or "").strip()
+            if not name:
+                raise validation_error("An app name is required")
+            app.name = name[:120]
+        if "slug" in data and data["slug"] is not None:
+            slug = slugify(data["slug"], "app")
+            if any(a.id != app.id and a.tenant_id == app.tenant_id and a.slug == slug for a in self.state.apps):
+                raise AppError("app_conflict", f"App slug '{slug}' already exists in this tenant", 409)
+            app.slug = slug
+        for key in ("description", "icon"):
+            if key in data and data[key] is not None:
+                setattr(app, key, str(data[key])[:500])
+        if "enabled" in data and data["enabled"] is not None:
+            app.enabled = bool(data["enabled"])
+        app.updated_at = utcnow()
+        self._save()
+        self.audit("app.updated", actor=actor, workspace_id=app.tenant_id,
+                   resource_type="app", resource_id=app.id, detail={"name": app.name, "enabled": app.enabled})
+        return app
+
+    def delete_app(self, app_id: str, *, actor: Principal | None = None) -> App:
+        self._require_workspace_admin(actor)
+        app = self._app(app_id)
+        if actor is not None and not self._has_workspace_admin_membership(actor, app.tenant_id):
+            raise forbidden("You are not an admin of the target tenant")
+        self.state.apps = [a for a in self.state.apps if a.id != app.id]
+        self._save()
+        self.audit("app.deleted", actor=actor, workspace_id=app.tenant_id,
+                   resource_type="app", resource_id=app.id, detail={"name": app.name, "slug": app.slug})
+        return app
 
     def add_member(self, workspace_id: str, payload: MembershipCreate, *, actor: Principal | None = None) -> Membership:
         self._require_workspace_admin(actor)
@@ -520,6 +674,6 @@ class SecurityService:
 
 
 __all__ = [
-    "SecurityService", "SecurityState", "DEFAULT_WORKSPACE_ID", "DEFAULT_ADMIN_ID",
+    "SecurityService", "SecurityState", "DEFAULT_WORKSPACE_ID", "DEFAULT_APP_ID", "DEFAULT_ADMIN_ID",
     "sanitize_audit_detail", "ROLE_ALLOWED_SCOPES",
 ]

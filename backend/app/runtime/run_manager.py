@@ -8,6 +8,7 @@ from typing import Any
 
 from app.core.auth import current_principal
 from app.core.errors import AppError, conflict, not_found
+from app.core.tenancy import GENERAL_SCOPE, Scope, app_root, current_scope, use_scope
 from app.core.utils import snippet, utcnow
 from app.domain.models import (
     ACTIVE_STATUSES,
@@ -212,11 +213,14 @@ class RunManager:
             raise AppError("shutting_down", "The runtime is shutting down", 503)
         principal = current_principal()
         workspace_id = principal.workspace_id if principal is not None else "ws_default"
+        scope = current_scope() or Scope(GENERAL_SCOPE, GENERAL_SCOPE)
         if request.idempotency_key:
             for existing in self.store.list():
                 if (
                     existing.idempotency_key == request.idempotency_key
                     and existing.workspace_id == workspace_id
+                    and existing.tenant_id == scope.tenant_id
+                    and existing.app_id == scope.app_id
                 ):
                     return existing
         target, kind = self._resolve_target(request)
@@ -253,6 +257,8 @@ class RunManager:
             model_provider=self._primary_provider(snapshot),
             workspace_id=workspace_id,
             created_by=principal.user_id if principal is not None else "",
+            tenant_id=scope.tenant_id,
+            app_id=scope.app_id,
         )
         self.store.save(run)
         self._resume_events[run.id] = asyncio.Event()
@@ -275,12 +281,18 @@ class RunManager:
             self._tasks[run_id] = loop.create_task(self._execute(run_id), name=f"nexus-run-{run_id}")
             return
         max_attempts = max(1, int(self.config.get("runtime.queue.max_attempts", 3) or 3))
+        run = self.store.get(run_id)
+        payload = {"run_id": run_id}
+        if run is not None:
+            payload.update({"tenant_id": run.tenant_id, "app_id": run.app_id})
         await queue.enqueue(
             "run.execute",
             run_id,
-            payload={"run_id": run_id},
+            payload=payload,
             idempotency_key=idempotency_key or run_id,
             max_attempts=max_attempts,
+            tenant_id=run.tenant_id if run is not None else None,
+            app_id=run.app_id if run is not None else None,
         )
 
     def _resolve_target(self, request: RunCreate) -> tuple[Any, OrchestrationType]:
@@ -402,6 +414,16 @@ class RunManager:
         return provider_id
 
     async def _execute(self, run_id: str) -> None:
+        # A queued worker/restarted scheduler may not be inside the HTTP request
+        # context.  Re-enter the run owner's scope before touching definitions,
+        # artifacts or the event stream.
+        first = self.store.require(run_id)
+        owner = Scope(first.tenant_id, first.app_id)
+        active = current_scope() or Scope(GENERAL_SCOPE, GENERAL_SCOPE)
+        if active != owner:
+            with use_scope(None if owner.is_general else owner):
+                await self._execute(run_id)
+            return
         acquired = False
         try:
             await self._acquire_slot()
@@ -633,6 +655,8 @@ class RunManager:
             model_provider=old.model_provider,
             workspace_id=old.workspace_id,
             created_by=old.created_by,
+            tenant_id=old.tenant_id,
+            app_id=old.app_id,
         )
         if old.retried_from:
             run.retried_from = old.retried_from
@@ -1073,7 +1097,12 @@ class RunManager:
         self.store.append_event(event)
         if self.config.get("storage.runtime_events.local_journal_enabled", False):
             try:
-                trace_dir = self.workspace / "traces"
+                run = self.store.get(run_id)
+                scope = Scope(
+                    getattr(run, "tenant_id", None) or GENERAL_SCOPE,
+                    getattr(run, "app_id", None) or GENERAL_SCOPE,
+                )
+                trace_dir = app_root(self.workspace, scope) / "traces"
                 trace_dir.mkdir(parents=True, exist_ok=True)
                 with (trace_dir / f"{run_id}.jsonl").open("a", encoding="utf-8") as fh:
                     fh.write(event.model_dump_json() + "\n")

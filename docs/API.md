@@ -1,4 +1,4 @@
-# Nexus — HTTP & WebSocket API
+# Crewvane — HTTP & WebSocket API
 
 Base: `/api/v1`. All JSON. Collections use `{ "items": [...], "total": n }`.
 Errors use:
@@ -6,6 +6,31 @@ Errors use:
 {"error":{"code":"not_found","message":"Agent not found","details":{}}}
 ```
 FastAPI also publishes OpenAPI at `/docs` and `/openapi.json`.
+
+## Tenant and App scope
+
+A login Workspace is a tenant (`ws_…`); each tenant can own multiple Apps
+(`app_…`). Every ordinary route runs in the selected App scope or in the
+shared General scope. Select an App on REST with both headers:
+
+```http
+X-Tenant-Id: ws_…
+X-App-Id: app_…
+```
+
+| Selection | Result |
+|---|---|
+| Neither header | General shared catalog / legacy workspace |
+| Only one header | `400 scope_required` |
+| Tenant not visible to principal | `403 scope_forbidden` |
+| App missing or belongs to another tenant | `404 app_not_found` |
+| App disabled | `403 app_disabled` |
+
+The headers only select a scope; Bearer-token membership checks still apply.
+`/security/*` management routes operate on the tenant/App registry itself
+and ignore the App scope. WebSockets take `tenant_id` and `app_id` as query
+parameters instead of headers. See [TENANCY.md](./TENANCY.md) for storage
+boundaries, shared General definitions and App-private overrides.
 
 ## System
 
@@ -16,6 +41,12 @@ FastAPI also publishes OpenAPI at `/docs` and `/openapi.json`.
 | GET | `/system/config` | Effective merged config with per-key sources (secrets redacted) |
 | GET | `/system/config/effective` | Alias of `/system/config` |
 | PUT | `/system/config` | Update safe runtime/appearance fields only |
+
+`/system/status` includes `agent_engine` (process-wide engine contract: `id`,
+`label`, `short_label`, `kind`, `available`, `version`, `executable`,
+`requires_model`, option/default lists), `storage.definitions_backend` and
+`storage.runtime_events_backend`; the UI Runtime Deck is derived from these
+fields. `storage.type` remains the backwards-compatible definitions backend.
 
 ## Definitions
 
@@ -77,6 +108,15 @@ fallback attempts emit `model.fallback` events and are listed in
 `budget_usage.fallbacks`. HIVE bodies accept `tournament`, `consensus` and
 `market` topology values in addition to the coordinator/parallel/review forms.
 
+Agent bodies also accept `copilot_model`, `copilot_reasoning_effort` and
+`copilot_context_tier` when the process starts with `--agent-engine copilot`.
+Workflow agent nodes may override them under `config.copilot_model`,
+`config.copilot_reasoning_effort` and `config.copilot_context_tier`. A Copilot
+run requires a model on the Agent or node (or `runtime.copilot.default_model`);
+`POST /workflows/{id}/validate` and `nexus validate` enforce that rule for the
+selected engine. These fields are ignored under `native`, and `harness` is
+ignored under `copilot`.
+
 ## Runs
 
 | Method | Path | Description |
@@ -96,10 +136,11 @@ by the runtime, not silently accepted. A Run’s control endpoints are
 idempotent where semantically safe.
 
 `POST /runs` accepts an optional `idempotency_key` (free-form caller key,
-scoped to the current workspace). Repeating the same key returns the existing
+scoped to the current tenant/App). Repeating the same key returns the existing
 Run instead of creating or enqueueing another one; this also protects retried
 HTTP requests. It is persisted on the Run and additionally enforced by a
-workspace-scoped unique index in PostgreSQL.
+scope-scoped unique index in PostgreSQL. General and each App have independent
+key namespaces.
 
 With the default config a Run becomes a `QUEUED` in-process asyncio task. With
 `runtime.queue.enabled` it is a durable job; a `QueueWorker` (embedded or
@@ -115,7 +156,10 @@ estimate from profile pricing, not a provider bill.
 
 ### Run WebSocket
 
-`WS /api/v1/ws/runs/{run_id}?last_sequence=0`
+`WS /api/v1/ws/runs/{run_id}?last_sequence=0&tenant_id=ws_…&app_id=app_…`
+
+Scope query parameters are optional (both or neither); when supplied they
+must match the Run's stored tenant/App or the socket returns `not_found`.
 
 Server frames:
 ```json
@@ -159,6 +203,11 @@ or APScheduler cron fields). Policies: `misfire_policy`
 (`skip|run_once|run_all`), `concurrency_policy` (`allow|skip|queue`),
 `failure_policy` (`notify|retry|none`).
 
+Schedules follow the selected tenant/App: list/create/update/delete and
+`run-now` operate in the current scope. The scheduler partitions its jobs per
+scope and re-enters General or a specific App when a job fires. An App's
+scoped `run-now` creates a Run carrying that App's `tenant_id`/`app_id`.
+
 ## Identity, workspaces and audit
 
 Authentication is opt-in through `security.auth_enabled` in
@@ -180,7 +229,11 @@ Scopes are `read`, `write`, `run`, `security:manage`. Route enforcement maps
 | GET | `/security/overview` | Principal, workspace, scopes, token expiry default |
 | GET/POST | `/security/users` | Workspace-visible users / create (`{name,email,role}`) |
 | PATCH | `/security/users/{id}` | Update name/email/role/disabled |
-| GET/POST | `/security/workspaces` | List accessible workspaces / create (`{name,slug,description}`) |
+| GET/POST | `/security/workspaces` | List accessible tenants (Workspace) / create (`{name,slug,description}`) |
+| PATCH/DELETE | `/security/workspaces/{id}` | Update tenant / delete an empty tenant (protected defaults: `workspace_protected`, `tenant_has_apps`) |
+| GET | `/security/apps?tenant_id=…` | List Apps, optionally for one tenant |
+| POST | `/security/apps` | Create App (`{tenant_id,name,slug?,description?,icon?}`) — starts with `Default App` per tenant |
+| PATCH/DELETE | `/security/apps/{id}` | Update App (`enabled` toggles availability) / delete its registration |
 | GET/POST | `/security/workspaces/{id}/members` | List memberships / add `{user_id, role}` |
 | DELETE | `/security/workspaces/{id}/members/{user_id}` | Remove a membership |
 | GET/POST | `/security/tokens` | List token metadata / create (`{name,user_id?,workspace_id?,scopes[],expires_in_days?,expires_in_seconds?}`) |
@@ -202,6 +255,14 @@ workspace: cross-workspace reads return `404 not_found`. Audit entries cover
 token create/revoke, workspace/member/user changes, rejected authentication,
 definition mutations, run control/approval and webhook operations; the API
 redacts credential-shaped detail before persisting.
+
+Tenant/App scope is a second boundary below that workspace: ordinary
+definitions, Runs, conversations, schedules, artifacts, memory, evaluations,
+MCP/webhook state and preferences are visible only in the selected App.
+App slug uniqueness is per tenant; tenant slug uniqueness is global. Tenant
+or App deletion removes the control-plane registration only — data
+directories are not recursively deleted. The seeded local tenant
+`ws_default` cannot be deleted.
 
 ## Webhooks
 
@@ -255,7 +316,7 @@ the same `<timestamp>.<raw body>` scheme.
 | POST | `/mcp/servers` | Register a `stdio` or `streamable_http` server (see below) |
 | DELETE | `/mcp/servers/{id}` | Remove a server |
 | POST | `/mcp/servers/{id}/discover` | Connect and return `{server_id, count, tools:[{name,description,input_schema}]}` |
-| POST | `/mcp/servers/{id}/import-tools` | Import selected tools as Nexus Tool definitions |
+| POST | `/mcp/servers/{id}/import-tools` | Import selected tools as Crewvane Tool definitions |
 
 **stdio** registration needs `{name, transport:"stdio", command, args?, env_refs?}`.
 `env_refs` maps child environment names to existing process/config env names
@@ -270,12 +331,12 @@ credentials. Discovery has a bounded timeout.
 `POST /mcp/servers/{id}/import-tools` accepts
 `{selected?: string[], options?: {permission?, requires_approval?, enabled?}}`.
 Defaults are conservative: `permission:"external_side_effect"`,
-`requires_approval:true`. Imported Tools keep the normal Nexus contract
+`requires_approval:true`. Imported Tools keep the normal Crewvane contract
 (slug, input schema, registry validation, approval, run/step/event
 accounting). A missing optional `mcp` package or failed connection is
 surfaced as an actionable error.
 
-The CLI can also expose Nexus itself as a read-only MCP server:
+The CLI can also expose Crewvane itself as a read-only MCP server:
 
 ```bash
 .venv/bin/nexus mcp-server --workspace ./workspace --workspace-id ws_default

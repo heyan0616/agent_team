@@ -5,6 +5,7 @@ import asyncio
 import os
 import shutil
 import signal
+import sqlite3
 import subprocess
 import sys
 import time
@@ -13,6 +14,7 @@ from pathlib import Path
 
 import pytest
 import yaml
+from app.core.tenancy import Scope, use_scope
 from app.main import create_app
 from app.platform import Platform
 from app.runtime.job_queue import SQLiteJobQueue
@@ -166,6 +168,70 @@ async def test_sqlite_global_concurrency_limit_spans_workers(tmp_path: Path):
     assert len(second) == 1 and second[0].id != first[0].id
 
 
+async def test_queue_idempotency_is_scoped_by_tenant_app(tmp_path: Path):
+    queue = SQLiteJobQueue(tmp_path / "jobs.sqlite3")
+    a = Scope("ws_a", "app_a")
+    b = Scope("ws_b", "app_b")
+    with use_scope(a):
+        first, created = await queue.enqueue("run", "run_scope_a", idempotency_key="shared-key")
+    with use_scope(b):
+        second, created_again = await queue.enqueue("run", "run_scope_b", idempotency_key="shared-key")
+    assert created is True and created_again is True
+    assert first.id != second.id
+    assert (first.tenant_id, first.app_id) == ("ws_a", "app_a")
+    assert (second.tenant_id, second.app_id) == ("ws_b", "app_b")
+    with use_scope(a):
+        duplicate, created_duplicate = await queue.enqueue(
+            "run", "run_scope_a", idempotency_key="shared-key",
+        )
+    assert created_duplicate is False and duplicate.id == first.id
+    explicit, created_explicit = await queue.enqueue(
+        "run", "run_scope_c", idempotency_key="shared-key",
+        tenant_id="ws_c", app_id="app_c",
+    )
+    assert created_explicit is True and explicit.id not in {first.id, second.id}
+    assert (explicit.tenant_id, explicit.app_id) == ("ws_c", "app_c")
+
+
+def test_sqlite_queue_migrates_legacy_unscoped_database(tmp_path: Path):
+    legacy = tmp_path / "legacy.sqlite3"
+    with sqlite3.connect(legacy) as conn:
+        conn.executescript(
+            """
+            CREATE TABLE queue_jobs (
+                id TEXT PRIMARY KEY, kind TEXT NOT NULL, run_id TEXT NOT NULL DEFAULT '',
+                payload TEXT NOT NULL DEFAULT '{}', status TEXT NOT NULL DEFAULT 'queued',
+                attempts INTEGER NOT NULL DEFAULT 0, max_attempts INTEGER NOT NULL DEFAULT 3,
+                idempotency_key TEXT, available_at TEXT NOT NULL, lease_owner TEXT,
+                lease_expires_at TEXT, error TEXT, created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL, finished_at TEXT
+            );
+            CREATE UNIQUE INDEX idx_queue_jobs_idempotency
+                ON queue_jobs(idempotency_key) WHERE idempotency_key IS NOT NULL;
+            INSERT INTO queue_jobs (id, kind, run_id, payload, status, attempts,
+                max_attempts, idempotency_key, available_at, created_at, updated_at)
+            VALUES ('job_legacy', 'run', '', '{}', 'queued', 0, 3, 'shared-key',
+                '2025-01-01T00:00:00+00:00', '2025-01-01T00:00:00+00:00',
+                '2025-01-01T00:00:00+00:00');
+            """
+        )
+
+    queue = SQLiteJobQueue(legacy)
+
+    async def scenario():
+        old = await queue.get("job_legacy")
+        assert old is not None
+        assert (old.tenant_id, old.app_id) == ("general", "general")
+        scoped, created = await queue.enqueue(
+            "run", "run_new", idempotency_key="shared-key",
+            tenant_id="ws_a", app_id="app_a",
+        )
+        assert created is True and scoped.id != old.id
+        assert (scoped.tenant_id, scoped.app_id) == ("ws_a", "app_a")
+
+    asyncio.run(scenario())
+
+
 async def test_redis_queue_atomic_claim_and_lease_recovery():
     fake = pytest.importorskip("fakeredis.aioredis")
     sqlite = None  # make it obvious this test does not touch the local driver
@@ -211,6 +277,30 @@ async def test_redis_queue_atomic_claim_and_lease_recovery():
         await queue.close()
 
 
+async def test_redis_queue_idempotency_is_scoped_by_tenant_app():
+    fake = pytest.importorskip("fakeredis.aioredis")
+    from app.runtime.redis_queue import RedisJobQueue
+
+    queue = RedisJobQueue("", client=fake.FakeRedis(decode_responses=True))
+    try:
+        with use_scope(Scope("ws_a", "app_a")):
+            first, created = await queue.enqueue("run", "run_scope_a", idempotency_key="shared-key")
+        with use_scope(Scope("ws_b", "app_b")):
+            second, created_again = await queue.enqueue(
+                "run", "run_scope_b", idempotency_key="shared-key",
+            )
+        assert created is True and created_again is True and first.id != second.id
+        assert (first.tenant_id, first.app_id) == ("ws_a", "app_a")
+        assert (second.tenant_id, second.app_id) == ("ws_b", "app_b")
+        with use_scope(Scope("ws_a", "app_a")):
+            duplicate, created_duplicate = await queue.enqueue(
+                "run", "run_scope_a", idempotency_key="shared-key",
+            )
+        assert created_duplicate is False and duplicate.id == first.id
+    finally:
+        await queue.close()
+
+
 @pytest.mark.postgres
 def test_postgres_definitions_runs_and_queue_live(tmp_path: Path):
     dsn = os.environ.get("NEXUS_TEST_DATABASE_URL")
@@ -246,6 +336,35 @@ def test_postgres_definitions_runs_and_queue_live(tmp_path: Path):
         assert events["items"][-1]["event_type"] == "run.completed"
         job = asyncio.run(platform.queue.get_by_run(run_id))
         assert job is not None and job.status == "completed" and job.attempts == 1
+
+        # 003 replaced the global idempotency index with a scope-qualified one.
+        async def enqueue_scoped():
+            first_job, first_created = await platform.queue.enqueue(
+                "run", f"scope-a-{suffix}", idempotency_key=f"scope-{suffix}",
+                tenant_id="ws_a", app_id="app_a",
+            )
+            second_job, second_created = await platform.queue.enqueue(
+                "run", f"scope-b-{suffix}", idempotency_key=f"scope-{suffix}",
+                tenant_id="ws_b", app_id="app_b",
+            )
+            duplicate_job, duplicate_created = await platform.queue.enqueue(
+                "run", f"scope-a-{suffix}", idempotency_key=f"scope-{suffix}",
+                tenant_id="ws_a", app_id="app_a",
+            )
+            await platform.queue.cancel_for_run(f"scope-a-{suffix}")
+            await platform.queue.cancel_for_run(f"scope-b-{suffix}")
+            return (
+                first_job, second_job, duplicate_job,
+                first_created, second_created, duplicate_created,
+            )
+
+        scoped_first, scoped_second, scoped_duplicate, c1, c2, c3 = asyncio.run(
+            enqueue_scoped()
+        )
+        assert c1 is True and c2 is True and c3 is False
+        assert scoped_first.id != scoped_second.id and scoped_duplicate.id == scoped_first.id
+        assert (scoped_first.tenant_id, scoped_first.app_id) == ("ws_a", "app_a")
+        assert (scoped_second.tenant_id, scoped_second.app_id) == ("ws_b", "app_b")
 
 
 @pytest.mark.postgres

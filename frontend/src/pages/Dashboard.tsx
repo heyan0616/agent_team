@@ -641,7 +641,7 @@ export default function Dashboard() {
             <div className="status-summary">
               <div className="status-summary-row">
                 <span className="status-summary-label">
-                  <Server size={14} aria-hidden="true" /> Nexus backend
+                  <Server size={14} aria-hidden="true" /> Crewvane backend
                 </span>
                 {system.loading && !system.status ? (
                   <Badge tone="neutral">Checking…</Badge>

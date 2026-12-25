@@ -90,6 +90,7 @@ class AgentExecutor:
         step_name: str | None = None,
         auto_tools: bool = True,
         max_model_calls: int | None = None,
+        engine_overrides: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         context = dict(context or {})
         run = self.rm.store.require(run_id)
@@ -226,6 +227,57 @@ class AgentExecutor:
                 "brief": context.get("coordination_brief") or context.get("brief") or "",
                 "data": context.get("data"),
             }
+            if getattr(self.platform, "agent_engine", "native") == "copilot":
+                copilot = self.platform.copilot_engine
+                # Validate the resolved options before consuming model budget;
+                # the CLI adapter resolves the same values again at call time.
+                copilot.resolve_options(agent, engine_overrides)
+                self._consume_model_budget(run, agent_name, absolute_limit=max_model_calls)
+                result = await copilot.run_agent(
+                    run=run,
+                    agent=agent,
+                    agent_step=agent_step,
+                    agent_name=agent_name,
+                    actor=actor,
+                    system_prompt=system_prompt,
+                    user_prompt=user_prompt,
+                    phase=phase,
+                    node_id=node_id,
+                    round_index=round_index,
+                    task_id=task_id,
+                    timeout=timeout,
+                    engine_overrides=engine_overrides,
+                )
+                self._record_copilot_usage(run, result)
+                quality_issues = self._quality_issues(agent.get("quality_gate"), str(result.get("text") or ""))
+                if quality_issues:
+                    raise AppError(
+                        "quality_gate_failed",
+                        f"Agent '{agent_name}' response did not meet the quality gate: " + "; ".join(quality_issues),
+                        422,
+                    )
+                self._remember_memory(run, agent, task, str(result.get("text") or ""))
+                result["memory_recalls"] = memory_recalled
+                if agent.get("quality_gate"):
+                    result["quality_gate"] = {"status": "passed", "attempts": 1}
+                self.rm.finish_step(
+                    run_id,
+                    agent_step.id,
+                    StepStatus.COMPLETED,
+                    output={
+                        "text": snippet(str(result.get("text") or ""), 4000),
+                        "model_calls": 1,
+                        "tool_calls": result.get("tool_calls", 0),
+                        "provider": result.get("provider") or {},
+                        "usage": result.get("usage") or {},
+                        "engine": "copilot-cli",
+                    },
+                    summary=f"{agent_name} completed via Copilot CLI",
+                )
+                run.model_provider = (
+                    (result.get("provider") or {}).get("provider_label") or run.model_provider
+                )
+                return result
             if agent.get("harness") == "deep_agents":
                 try:
                     from app.runtime.deep_agents_harness import DeepAgentsHarness
@@ -695,6 +747,23 @@ class AgentExecutor:
         usage["last_profile"] = provider.get("profile")
         usage["is_demo"] = provider.get("is_demo")
         run.budget_usage = usage
+
+    @staticmethod
+    def _record_copilot_usage(run: Run, result: dict[str, Any]) -> None:
+        """Fold Copilot CLI usage (tokens + premium requests) into the run budget."""
+        usage = result.get("usage") if isinstance(result.get("usage"), dict) else {}
+        budget = dict(run.budget_usage or {})
+        for key in ("prompt_tokens", "completion_tokens", "total_tokens"):
+            budget[key] = int(budget.get(key, 0)) + int(usage.get(key, 0) or 0)
+        provider = result.get("provider") or {}
+        budget["last_provider"] = provider.get("provider_label") or "GitHub Copilot CLI"
+        budget["last_model"] = provider.get("model")
+        budget["last_profile"] = "copilot"
+        budget["is_demo"] = False
+        premium = int(usage.get("premium_requests", 0) or 0)
+        if premium:
+            budget["copilot_premium_requests"] = int(budget.get("copilot_premium_requests", 0) or 0) + premium
+        run.budget_usage = budget
 
     @staticmethod
     def _validate_output(schema: Any, text: str) -> tuple[bool, str]:

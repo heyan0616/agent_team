@@ -1,4 +1,9 @@
-# Nexus — Durable workers and scale-out (Phase 2E)
+# Crewvane — Durable workers and scale-out (Phase 2E)
+
+Phase 3 adds a tenant/App scope on top of this execution layer: a Run and its
+queue job persist `tenant_id`/`app_id`, and a worker restores that scope
+before executing. See [TENANCY.md](./TENANCY.md). The durable execution
+semantics below are otherwise unchanged.
 
 Phase 2E adds an optional durable execution layer without changing the
 default local-first experience. With the shipped config the platform still
@@ -39,8 +44,9 @@ The default queue backend is `sqlite` (`workspace/queue/jobs.sqlite3`).
 Set `embedded_worker: false` in `configs/runtime.yaml` when using dedicated
 workers so the API does not also claim jobs. Workers and the API must share
 the same config and workspace (checkpoints and artifacts are still files under
-that workspace). `nexus worker` does not serve HTTP or start the schedule
-scheduler.
+that workspace — including the `workspace/tenants/<tenant>/apps/<app>/` trees).
+Workers re-enter each Run/job's persisted scope; `nexus worker` does not serve
+HTTP or start the schedule scheduler.
 
 ### Queue settings (`configs/runtime.yaml`)
 
@@ -83,9 +89,12 @@ export DATABASE_URL='postgresql://nexus:nexus@127.0.0.1:5432/nexus'
 
 Migrations live in `migrations/postgres/`. `001_initial_schema.sql` is kept
 immutable; `002_phase2e_queue.sql` adds workspace/created_by/idempotency
-columns to Runs, event parent/ID columns and `queue_jobs`. Both are idempotent.
-When PostgreSQL is enabled, `Platform` calls `ensure_schema()` and applies
-every migration in filename order on startup.
+columns to Runs, event parent/ID columns and `queue_jobs`;
+`003_tenants_apps.sql` adds `tenant_id`/`app_id` to scoped tables and makes
+slug/idempotency uniqueness scope-based. Migration SQL is idempotent, but
+`ensure_schema()` honors the `schema_migrations` ledger and executes only
+unrecorded files in filename order on startup. This matters after 003 has
+replaced the legacy unscoped indexes from 002.
 
 Import local definitions/templates/schedules first (before switching away
 from the filesystem):
@@ -120,6 +129,12 @@ events use `runs` and `run_events`; `run.json` payloads remain authoritative.
 Switching `runtime_events.backend` hides Runs that only exist in the old
 filesystem workspace.
 
+Within either store, Phase 3's current `Scope` filters and stamps
+`tenant_id`/`app_id`. General definitions are visible to an App through
+`ScopedDefinitionStore`; App-private definitions shadow them by slug. Slug
+uniqueness and Run/queue idempotency keys are per scope. Legacy rows default
+to `general`.
+
 Artifacts, conversations, checkpoints, security/RBAC state and MCP/webhook
 state remain filesystem-backed in Phase 2E. Phase 2F adds two more local
 filesystem stores: `workspace/memory/` (cross-run memory) and
@@ -128,15 +143,17 @@ Agent Runs, so their Run records use the configured Run store. PostgreSQL is
 the shared store for definitions and run state/events, and for the queue when
 its backend is `postgres`. Multi-worker deployments therefore need shared
 workspace files for checkpoints/artifacts and these 2F files unless handled
-separately.
+separately. With tenant/App scope, each App's copies live under
+`workspace/tenants/<tenant>/apps/<app>/`; the same shared volume is required.
 
 ## Claim, retry and recovery
 
 - An enqueue writes one job with an idempotency key. A duplicate enqueue
   returns the existing job. `POST /runs` also accepts an optional
-  `idempotency_key` on Run creation: within a workspace, the same key returns
-  the existing Run instead of starting another one (the database enforces a
-  workspace-scoped unique index).
+  `idempotency_key` on Run creation: within the same tenant/App scope, the
+  same key returns the existing Run instead of starting another one (the
+  database enforces a scope-scoped unique index). General and each App are
+  independent key namespaces.
 - A worker claims with an atomic operation, increments attempts, records the
   lease owner/expiry and heartbeats it while the handler runs. If a heartbeat
   is lost, the worker cancels its local execution. When a lease expires, a
@@ -167,7 +184,7 @@ processes both validate/enable migrations but only a worker executes Runs.
   the scheduler.
 - Conversations, artifacts, checkpoints, RBAC/webhook/MCP state are not yet
   PostgreSQL tables. Workers need the same workspace filesystem (or a shared
-  volume).
+  volume), including all `workspace/tenants/<tenant>/apps/<app>/` trees.
 - HIVE, native Agent and legacy workflow Runs cannot resume after a worker
   lease expires; they fail closed with an explicit reason. Only LangGraph
   workflow Runs with a matching checkpoint resume.
@@ -187,7 +204,9 @@ processes both validate/enable migrations but only a worker executes Runs.
   live PostgreSQL definition/Run/event/queue smoke, a real `nexus worker`
   child process against PostgreSQL-backed Runs (including approval submitted
   from the API test process), checkpoint recovery in a fresh Platform after a
-  worker is lost, and workspace-scoped Run idempotency keys.
+  worker is lost, and workspace-scoped Run idempotency keys. Phase 3 scope is
+  covered by `backend/tests/test_tenancy.py`: queue-worker scoping, scheduler
+  partitioning, checkpoints and trace journals.
 - A live PostgreSQL smoke (container `nexus-pg-2e-test` during development)
   covers the definition store, run/event repositories, PostgreSQL queue and
   migration/import. Without `NEXUS_TEST_DATABASE_URL` these tests skip rather

@@ -10,6 +10,7 @@ from fastapi import APIRouter, Query, WebSocket, WebSocketDisconnect
 
 from app.core.auth import READ, reset_current_principal, set_current_principal
 from app.core.errors import AppError
+from app.core.tenancy import Scope, use_scope
 
 logger = logging.getLogger("nexus.ws")
 router = APIRouter(tags=["ws"])
@@ -34,10 +35,35 @@ def _bearer_from_ws(ws: WebSocket) -> str | None:
     return None
 
 
+def _requested_scope(ws: WebSocket, security: Any, principal: Any) -> Scope | None:
+    """Resolve an optional App scope from WebSocket query parameters.
+
+    Browsers cannot attach custom headers to a WebSocket handshake, so the same
+    tenant/app ids accepted as HTTP headers are accepted as query parameters.
+    """
+    tenant_id = (ws.query_params.get("tenant_id") or "").strip()
+    app_id = (ws.query_params.get("app_id") or "").strip()
+    if not tenant_id and not app_id:
+        return None
+    if not tenant_id or not app_id:
+        raise AppError("scope_required", "Send both tenant_id and app_id to select an App.", 400)
+    allowed = {w.id for w in security.list_workspaces(actor=principal)}
+    if tenant_id not in allowed:
+        raise AppError("scope_forbidden", "You are not a member of this tenant", 403)
+    app = next((a for a in security.state.apps if a.id == app_id), None)
+    if app is None or app.tenant_id != tenant_id:
+        raise AppError("app_not_found", "This App does not exist in the selected tenant", 404)
+    if not app.enabled:
+        raise AppError("app_disabled", "This App is disabled", 403)
+    return Scope(tenant_id=tenant_id, app_id=app_id)
+
+
 async def _authorize_ws(ws: WebSocket, scope: str) -> Any:
     """Authenticate a WebSocket before its endpoint starts.
 
-    Browsers cannot set an Authorization header on WebSocket connections, so a
+    Returns ``(principal_token, app_scope)`` on success and ``None`` when an
+    error frame has already been sent. Browsers cannot set an Authorization
+    header on WebSocket connections, so a
     ``?token=`` query parameter is accepted as well.  Returns the contextvar
     token on success and ``None`` when an error frame was already sent.
     """
@@ -49,6 +75,7 @@ async def _authorize_ws(ws: WebSocket, scope: str) -> Any:
         principal = security.resolve_request_principal(_bearer_from_ws(ws))
         if not principal.has(scope):
             raise AppError("forbidden", f"Missing required scope: {scope}", 403, {"required_scope": scope})
+        app_scope = _requested_scope(ws, security, principal)
     except AppError as exc:
         try:
             security.audit(
@@ -62,7 +89,7 @@ async def _authorize_ws(ws: WebSocket, scope: str) -> Any:
         await ws.send_json(_error_frame(exc))
         await ws.close(code=1008)
         return None
-    return set_current_principal(principal)
+    return set_current_principal(principal), app_scope
 
 
 
@@ -158,8 +185,10 @@ async def run_websocket(ws: WebSocket, run_id: str, last_sequence: int = Query(0
     principal_token = await _authorize_ws(ws, READ)
     if principal_token is None:
         return
+    principal_token, app_scope = principal_token
     try:
-        await _run_endpoint(ws, run_id, max(0, int(last_sequence or 0)))
+        with use_scope(app_scope):
+            await _run_endpoint(ws, run_id, max(0, int(last_sequence or 0)))
     finally:
         reset_current_principal(principal_token)
 
@@ -234,7 +263,9 @@ async def conversation_websocket(ws: WebSocket, conversation_id: str) -> None:
     principal_token = await _authorize_ws(ws, READ)
     if principal_token is None:
         return
+    principal_token, app_scope = principal_token
     try:
-        await _conversation_endpoint(ws, conversation_id)
+        with use_scope(app_scope):
+            await _conversation_endpoint(ws, conversation_id)
     finally:
         reset_current_principal(principal_token)

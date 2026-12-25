@@ -1,5 +1,6 @@
 import {
   Bot,
+  Building2,
   CalendarClock,
   FlaskConical,
   LayoutDashboard,
@@ -57,6 +58,7 @@ export const NAV_GROUPS: NavGroup[] = [
     label: 'Configure',
     items: [
       { to: '/library', label: 'Tools & Skills', icon: Wrench, description: 'Capabilities your agents can call or learn' },
+      { to: '/tenants', label: 'Tenants & Apps', icon: Building2, description: 'Manage tenant accounts and their Apps' },
       { to: '/settings', label: 'Settings', icon: Settings, description: 'System status, config and preferences' },
     ],
   },

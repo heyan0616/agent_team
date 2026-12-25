@@ -24,6 +24,7 @@ import {
   Bot,
   Braces,
   CheckCircle2,
+  Cpu,
   FlaskConical,
   GitBranch,
   HelpCircle,
@@ -45,6 +46,7 @@ import type { LucideIcon } from 'lucide-react';
 import { definitions, errorMessage } from '../api/client';
 import type {
   Agent,
+  AgentEngineStatus,
   Collection,
   JsonObject,
   Tool,
@@ -55,7 +57,7 @@ import type {
   WorkflowNode,
 } from '../api/types';
 import { useApi, useDocumentTitle } from '../lib/hooks';
-import { useToast } from '../state/AppState';
+import { useSystem, useToast } from '../state/AppState';
 import {
   Button,
   Callout,
@@ -177,7 +179,9 @@ function parseObject(text: string, label: string): { ok: true; value: JsonObject
 
 /* ------------------------------------------------------- React Flow canvas */
 
-const FLOW_NODE_W = 216;
+const FLOW_NODE_W = 206;
+const FLOW_TERMINAL_W = 136;
+const FLOW_FIT_VIEW_OPTIONS = { padding: '2%', minZoom: 0.6 } as const;
 
 type FlowNodeData = {
   label: string;
@@ -186,73 +190,128 @@ type FlowNodeData = {
 };
 type FlowNode = Node<FlowNodeData, 'nexus'>;
 type FlowEdge = Edge;
+type FlowHandlePair = { sourceHandle: string; targetHandle: string };
+
+function isTerminalFlowNode(type: string): boolean {
+  return type === 'start' || type === 'end';
+}
+
+function flowNodeWidth(type: string): number {
+  return isTerminalFlowNode(type) ? FLOW_TERMINAL_W : FLOW_NODE_W;
+}
 
 function fallbackFlowPosition(index: number) {
   return { x: 60 + (index % 3) * 300, y: 80 + Math.floor(index / 3) * 140 };
 }
 
-function toFlowNodes(nodes: WorkflowNode[], selectedId: string | null): FlowNode[] {
-  return nodes.map((node, index) => {
-    const px = node.position?.x;
-    const py = node.position?.y;
-    const position =
-      typeof px === 'number' && Number.isFinite(px) && typeof py === 'number' && Number.isFinite(py)
-        ? { x: px, y: py }
-        : fallbackFlowPosition(index);
-    return {
-      id: node.id,
-      type: 'nexus',
-      position,
-      data: {
-        label: node.name || node.id,
-        nodeType: node.type,
-        reference: node.agent || node.tool || null,
-      },
-      selected: node.id === selectedId,
-      style: { width: FLOW_NODE_W },
-    };
-  });
+function flowNodePosition(node: WorkflowNode, index: number): { x: number; y: number } {
+  const px = node.position?.x;
+  const py = node.position?.y;
+  return typeof px === 'number' && Number.isFinite(px) && typeof py === 'number' && Number.isFinite(py)
+    ? { x: px, y: py }
+    : fallbackFlowPosition(index);
 }
 
-function toFlowEdges(edges: WorkflowEdge[]): FlowEdge[] {
-  return edges.map((edge) => ({
-    id: edge.id,
-    source: edge.source,
-    target: edge.target,
-    label: edge.label || edge.condition || undefined,
-    type: 'smoothstep',
-    markerEnd: { type: MarkerType.ArrowClosed, width: 15, height: 15, color: 'var(--primary)' },
-    style: { stroke: 'var(--border-strong)', strokeWidth: 1.6 },
-    labelStyle: { fill: 'var(--muted)', fontSize: 9, fontFamily: 'var(--font-mono)' },
-    labelBgStyle: { fill: 'var(--bg-deep)', fillOpacity: 0.88 },
+function toFlowNodes(nodes: WorkflowNode[], selectedId: string | null): FlowNode[] {
+  return nodes.map((node, index) => ({
+    id: node.id,
+    type: 'nexus',
+    position: flowNodePosition(node, index),
+    data: {
+      label: node.name || node.id,
+      nodeType: node.type,
+      reference: node.agent || node.tool || null,
+    },
+    selected: node.id === selectedId,
+    style: { width: flowNodeWidth(node.type) },
   }));
+}
+
+/**
+ * Pick the port pair from the relative position of the two nodes. Side ports
+ * keep the left-to-right flow readable; branches that drop below a step use
+ * the bottom/top ports so the edge no longer loops back across its own card.
+ */
+function flowEdgeHandles(
+  source: WorkflowNode,
+  sourceIndex: number,
+  target: WorkflowNode,
+  targetIndex: number,
+): FlowHandlePair {
+  const sourcePosition = flowNodePosition(source, sourceIndex);
+  const targetPosition = flowNodePosition(target, targetIndex);
+  const sourceCentre = sourcePosition.x + flowNodeWidth(source.type) / 2;
+  const targetCentre = targetPosition.x + flowNodeWidth(target.type) / 2;
+  const dx = targetCentre - sourceCentre;
+  const dy = targetPosition.y - sourcePosition.y;
+
+  if (Math.abs(dx) < 138 && dy > 34) {
+    return { sourceHandle: 'source-bottom', targetHandle: 'target-top' };
+  }
+  if (dx >= 0) return { sourceHandle: 'source-right', targetHandle: 'target-left' };
+  // A leftward step with no downward offset still gets a clean U-route below
+  // the source card instead of doubling back through both cards.
+  return { sourceHandle: 'source-bottom', targetHandle: 'target-top' };
+}
+
+function toFlowEdges(edges: WorkflowEdge[], nodes: WorkflowNode[]): FlowEdge[] {
+  const nodeById = new Map<string, { node: WorkflowNode; index: number }>();
+  nodes.forEach((node, index) => nodeById.set(node.id, { node, index }));
+
+  return edges.map((edge) => {
+    const source = nodeById.get(edge.source);
+    const target = nodeById.get(edge.target);
+    const handles = source && target
+      ? flowEdgeHandles(source.node, source.index, target.node, target.index)
+      : { sourceHandle: 'source-right', targetHandle: 'target-left' };
+    return {
+      id: edge.id,
+      source: edge.source,
+      target: edge.target,
+      ...handles,
+      label: edge.label || edge.condition || undefined,
+      type: 'smoothstep',
+      markerEnd: { type: MarkerType.ArrowClosed, width: 15, height: 15, color: 'var(--primary)' },
+      style: { stroke: 'var(--border-strong)', strokeWidth: 1.6 },
+      labelStyle: { fill: 'var(--muted)', fontSize: 9, fontFamily: 'var(--font-mono)' },
+      labelBgStyle: { fill: 'var(--bg-deep)', fillOpacity: 0.88 },
+    };
+  });
 }
 
 function FlowNodeCard({ data, selected }: NodeProps<FlowNode>) {
   const Icon = iconForNode(data.nodeType);
   const known = NODE_TYPE_SET.has(data.nodeType);
+  const terminal = isTerminalFlowNode(data.nodeType);
+  const subtitle = data.reference ? `${nodeTypeLabel(data.nodeType)} · ${data.reference}` : nodeTypeLabel(data.nodeType);
   return (
     <>
-      <Handle type="target" position={Position.Left} className="flow-handle" />
+      <Handle type="target" position={Position.Left} id="target-left" className="flow-handle flow-handle--main" />
+      <Handle type="source" position={Position.Right} id="source-right" className="flow-handle flow-handle--main" />
+      {!terminal ? (
+        <>
+          <Handle type="source" position={Position.Bottom} id="source-bottom" className="flow-handle flow-handle--aux" />
+          <Handle type="target" position={Position.Top} id="target-top" className="flow-handle flow-handle--aux" />
+        </>
+      ) : null}
       <div
         className={cx(
           'flow-node',
           `flow-node-${data.nodeType}`,
+          terminal && 'flow-node--terminal',
           selected && 'is-selected',
           !known && 'is-unknown',
         )}
-        title={`${data.label} · ${nodeTypeLabel(data.nodeType)}`}
+        title={`${data.label} · ${nodeTypeLabel(data.nodeType)}${data.reference ? ` · ${data.reference}` : ''}`}
       >
-        <span className="dag-node-icon">
-          <Icon size={16} aria-hidden="true" />
+        <span className="flow-node-icon">
+          <Icon size={terminal ? 13 : 16} strokeWidth={1.9} aria-hidden="true" />
         </span>
-        <div className="dag-node-text">
-          <strong>{data.label}</strong>
-          <span>{nodeTypeLabel(data.nodeType)}</span>
-        </div>
-        {data.reference ? <span className="dag-node-ref">{data.reference}</span> : null}
+        <span className="flow-node-copy">
+          <strong className="flow-node-title">{data.label}</strong>
+          {!terminal ? <span className="flow-node-sub">{subtitle}</span> : null}
+        </span>
       </div>
-      <Handle type="source" position={Position.Right} className="flow-handle" />
     </>
   );
 }
@@ -305,8 +364,10 @@ function WorkflowCanvas({
   onConnect,
 }: FlowCanvasProps) {
   const [flowNodes, setFlowNodes] = useState<FlowNode[]>(() => toFlowNodes(nodes, selectedId));
-  const [flowEdges, setFlowEdges] = useState<FlowEdge[]>(() => toFlowEdges(edges));
+  const [flowEdges, setFlowEdges] = useState<FlowEdge[]>(() => toFlowEdges(edges, nodes));
   const canvasRef = useRef<HTMLDivElement>(null);
+  const instanceRef = useRef<ReactFlowInstance<FlowNode, FlowEdge> | null>(null);
+  const nodeCountRef = useRef(nodes.length);
   const nodesSignature = JSON.stringify(nodes);
   const edgesSignature = JSON.stringify(edges);
 
@@ -317,9 +378,19 @@ function WorkflowCanvas({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [nodesSignature, selectedId]);
   useEffect(() => {
-    setFlowEdges(toFlowEdges(edges));
+    setFlowEdges(toFlowEdges(edges, nodes));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [edgesSignature]);
+  }, [edgesSignature, nodesSignature]);
+  useEffect(() => {
+    const grew = nodes.length > nodeCountRef.current;
+    nodeCountRef.current = nodes.length;
+    if (!grew) return;
+    // A palette click often places the new step just beyond the current
+    // viewport. Re-frame the graph so the step that was just added is visible.
+    requestAnimationFrame(() => {
+      if (instanceRef.current) void instanceRef.current.fitView(FLOW_FIT_VIEW_OPTIONS);
+    });
+  }, [nodes.length]);
 
   const handleNodesChange: OnNodesChange<FlowNode> = (changes) => {
     setFlowNodes((current) => changes.applyTo(current));
@@ -328,6 +399,7 @@ function WorkflowCanvas({
     setFlowEdges((current) => changes.applyTo(current));
   };
   const handleInit = (instance: ReactFlowInstance<FlowNode, FlowEdge>) => {
+    instanceRef.current = instance;
     // A workflow can carry a saved viewport from an older, wider layout. Honour
     // it only when every step is already inside the stage; otherwise fit the
     // whole graph so no node starts hidden behind the inspector.
@@ -335,12 +407,12 @@ function WorkflowCanvas({
     if (!container) return;
     requestAnimationFrame(() => {
       if (!initialViewport) {
-        void instance.fitView({ padding: '12%' });
+        void instance.fitView(FLOW_FIT_VIEW_OPTIONS);
         return;
       }
       const bounds = instance.getNodesBounds(instance.getNodes());
       if (!bounds || bounds.width === 0 || bounds.height === 0) {
-        void instance.fitView({ padding: '12%' });
+        void instance.fitView(FLOW_FIT_VIEW_OPTIONS);
         return;
       }
       const { width, height } = container.getBoundingClientRect();
@@ -349,7 +421,7 @@ function WorkflowCanvas({
       const right = (bounds.x + bounds.width) * initialViewport.zoom + initialViewport.x;
       const bottom = (bounds.y + bounds.height) * initialViewport.zoom + initialViewport.y;
       const visible = left >= -8 && top >= -8 && right <= width + 8 && bottom <= height + 8;
-      if (!visible) void instance.fitView({ padding: '12%' });
+      if (!visible) void instance.fitView(FLOW_FIT_VIEW_OPTIONS);
     });
   };
 
@@ -374,7 +446,7 @@ function WorkflowCanvas({
         onEdgesDelete={(deleted) => onDeleteEdges(deleted.map((edge) => edge.id))}
         defaultViewport={initialViewport ?? undefined}
         fitView={!initialViewport}
-        fitViewOptions={{ padding: '12%' }}
+        fitViewOptions={FLOW_FIT_VIEW_OPTIONS}
         minZoom={0.2}
         maxZoom={2}
         deleteKeyCode={['Backspace', 'Delete']}
@@ -405,6 +477,113 @@ interface NodeInspectorProps {
   onClose: () => void;
 }
 
+interface CopilotNodeFieldsProps {
+  config?: JsonObject;
+  engine?: AgentEngineStatus;
+  idPrefix: string;
+  onPatch: (patch: Record<string, string>) => void;
+}
+
+/**
+ * Per-node Copilot CLI overrides. These live in `node.config` because that is
+ * the backend's engine_settings contract; empty fields inherit the agent.
+ */
+function CopilotNodeFields({ config, engine, idPrefix, onPatch }: CopilotNodeFieldsProps) {
+  const valueOf = (key: string) => (typeof config?.[key] === 'string' ? (config[key] as string) : '');
+  const model = valueOf('copilot_model');
+  const effort = valueOf('copilot_reasoning_effort');
+  const contextTier = valueOf('copilot_context_tier');
+  const isAuto = model.trim().toLowerCase() === 'auto';
+  const models = mergeOptions(engine?.model_options, model);
+  const efforts = engine?.reasoning_efforts ?? ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
+  const tiers = engine?.context_tiers ?? ['default', 'long_context'];
+
+  return (
+    <div className="flow-copilot-fields">
+      <div className="flow-copilot-fields-head">
+        <Cpu size={14} aria-hidden="true" />
+        <span>Copilot CLI override</span>
+        <span className="flow-copilot-optional">optional</span>
+      </div>
+      <p className="field-note">
+        Empty fields inherit from the selected agent. This node can pin its own —model and reasoning flags when the
+        workflow needs a different Copilot budget.
+      </p>
+      <Field
+        label="Model override"
+        htmlFor={`${idPrefix}-copilot-model`}
+        hint="Passed to Copilot CLI as --model for this node only."
+      >
+        <>
+          <Input
+            id={`${idPrefix}-copilot-model`}
+            list={`${idPrefix}-copilot-models`}
+            value={model}
+            onChange={(event) => onPatch({ copilot_model: event.target.value })}
+            placeholder="Inherit from agent"
+            autoComplete="off"
+            spellCheck={false}
+            className="mono"
+          />
+          <datalist id={`${idPrefix}-copilot-models`}>
+            {models.map((item) => (
+              <option key={item} value={item} />
+            ))}
+          </datalist>
+        </>
+      </Field>
+      <div className="form-grid two">
+        <Field
+          label="Reasoning effort override"
+          htmlFor={`${idPrefix}-copilot-effort`}
+          hint="Passed as --reasoning-effort. auto cannot take an explicit effort."
+        >
+          <Select
+            id={`${idPrefix}-copilot-effort`}
+            value={effort}
+            disabled={isAuto}
+            onChange={(event) => onPatch({ copilot_reasoning_effort: event.target.value })}
+          >
+            <option value="">Inherit from agent</option>
+            {efforts.map((item) => (
+              <option key={item} value={item}>
+                {item}
+              </option>
+            ))}
+          </Select>
+        </Field>
+        <Field
+          label="Context tier override"
+          htmlFor={`${idPrefix}-copilot-context`}
+          hint="Passed as --context; default and long_context are the Copilot tiers."
+        >
+          <Select
+            id={`${idPrefix}-copilot-context`}
+            value={contextTier}
+            onChange={(event) => onPatch({ copilot_context_tier: event.target.value })}
+          >
+            <option value="">Inherit from agent</option>
+            {tiers.map((item) => (
+              <option key={item} value={item}>
+                {item}
+              </option>
+            ))}
+          </Select>
+        </Field>
+      </div>
+      {isAuto ? (
+        <p className="field-note">auto decides its own model and effort; no explicit effort override is sent.</p>
+      ) : null}
+    </div>
+  );
+}
+
+function mergeOptions(configured: string[] | undefined, current: string): string[] {
+  const values = [...(configured ?? [])];
+  if (current.trim() && !values.includes(current.trim())) values.push(current.trim());
+  return values;
+}
+
 function NodeInspector({
   node,
   index,
@@ -415,6 +594,8 @@ function NodeInspector({
   onRemove,
   onClose,
 }: NodeInspectorProps) {
+  const systems = useSystem();
+  const copilotEngine = systems.status?.agent_engine?.id === 'copilot';
   const configSignature = JSON.stringify(node.config ?? {});
   const [configText, setConfigText] = useState(() => prettyJson(node.config ?? {}));
   const [configError, setConfigError] = useState<string | null>(null);
@@ -433,6 +614,15 @@ function NodeInspector({
     }
     setConfigError(null);
     onPatch({ config: parsed.value });
+  }
+
+  function patchCopilotConfig(patch: Record<string, string>) {
+    const next: JsonObject = { ...(node.config ?? {}) };
+    for (const [key, value] of Object.entries(patch)) {
+      if (value.trim()) next[key] = value.trim();
+      else delete next[key];
+    }
+    onPatch({ config: next });
   }
 
   return (
@@ -511,6 +701,14 @@ function NodeInspector({
             }}
           />
         </Field>
+        {node.type === 'agent' && copilotEngine ? (
+          <CopilotNodeFields
+            config={node.config}
+            engine={systems.status?.agent_engine}
+            idPrefix="flow-node"
+            onPatch={patchCopilotConfig}
+          />
+        ) : null}
         <Field label="Config JSON" htmlFor="flow-node-config" error={configError}>
           <Textarea
             id="flow-node-config"
@@ -561,6 +759,8 @@ export default function WorkflowEditor() {
   const isNew = !id || id === 'new';
   const navigate = useNavigate();
   const toast = useToast();
+  const system = useSystem();
+  const copilotEngine = system.status?.agent_engine?.id === 'copilot';
 
   const [fields, setFields] = useState<Fields>(() => defaultFields());
   const [savedSnapshot, setSavedSnapshot] = useState<string>(() => JSON.stringify(defaultFields()));
@@ -616,6 +816,17 @@ export default function WorkflowEditor() {
       ...prev,
       nodes: prev.nodes.map((node, i) => (i === index ? { ...node, ...nodePatch } : node)),
     }));
+  }
+
+  function patchNodeCopilotConfig(index: number, patch: Record<string, string>) {
+    const node = fields.nodes[index];
+    if (!node) return;
+    const next: JsonObject = { ...(node.config ?? {}) };
+    for (const [key, value] of Object.entries(patch)) {
+      if (value.trim()) next[key] = value.trim();
+      else delete next[key];
+    }
+    patchNode(index, { config: next });
   }
 
   function changeNodeId(index: number, nextId: string) {
@@ -1304,6 +1515,14 @@ export default function WorkflowEditor() {
                         />
                       </Field>
                     </div>
+                    {copilotEngine && node.type === 'agent' ? (
+                      <CopilotNodeFields
+                        config={node.config}
+                        engine={system.status?.agent_engine}
+                        idPrefix={`wf-node-${index}`}
+                        onPatch={(patch) => patchNodeCopilotConfig(index, patch)}
+                      />
+                    ) : null}
                     <div className="form-grid three">
                       <Field label="Agent slug" htmlFor={`wf-node-${index}-agent`} hint="Used by agent nodes.">
                         <Input

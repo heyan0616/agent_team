@@ -163,7 +163,7 @@ export default function RunLauncher({ open, onClose }: { open: boolean; onClose:
         </>
       }
     >
-      <p className="modal-lede">Pick how Nexus should orchestrate the work, then describe the outcome you want.</p>
+      <p className="modal-lede">Pick how Crewvane should orchestrate the work, then describe the outcome you want.</p>
 
       <div className="type-grid" role="group" aria-label="Orchestration type">
         {TYPES.map((option) => {

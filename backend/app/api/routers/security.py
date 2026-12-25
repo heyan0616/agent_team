@@ -7,7 +7,11 @@ from fastapi import APIRouter, Depends, Query, Request
 
 from app.core.auth import SECURITY_MANAGE, current_principal, forbidden, unauthorized
 from app.core.errors import validation_error
+from app.core.tenancy import APP_HEADER, TENANT_HEADER
 from app.domain.models import (
+    App,
+    AppCreate,
+    AppUpdate,
     AuditEntry,
     Membership,
     MembershipCreate,
@@ -19,6 +23,7 @@ from app.domain.models import (
     UserUpdate,
     Workspace,
     WorkspaceCreate,
+    WorkspaceUpdate,
 )
 
 router = APIRouter(prefix="/security", tags=["security"])
@@ -45,6 +50,11 @@ def whoami(request: Request) -> dict[str, Any]:
         "principal": principal.model_dump(mode="json"),
         "auth_enabled": bool(platform.security_service.auth_enabled),
         "api_prefix": str(platform.config.get("app.api_prefix", "/api/v1")),
+        "active_scope": (
+            {"tenant_id": request.state.scope.tenant_id, "app_id": request.state.scope.app_id}
+            if getattr(request.state, "scope", None) is not None else None
+        ),
+        "scope_headers": {"tenant": TENANT_HEADER, "app": APP_HEADER},
     }
 
 
@@ -88,6 +98,41 @@ def list_workspaces(request: Request, actor: Any = Depends(security_actor)) -> l
 @router.post("/workspaces", response_model=Workspace, status_code=201)
 def create_workspace(payload: WorkspaceCreate, request: Request, actor: Any = Depends(security_actor)) -> Workspace:
     return request.app.state.platform.security_service.create_workspace(payload, actor=actor)
+
+
+@router.patch("/workspaces/{workspace_id}", response_model=Workspace)
+def update_workspace(workspace_id: str, payload: WorkspaceUpdate, request: Request,
+                     actor: Any = Depends(security_actor)) -> Workspace:
+    return request.app.state.platform.security_service.update_workspace(workspace_id, payload, actor=actor)
+
+
+@router.delete("/workspaces/{workspace_id}", response_model=Workspace)
+def delete_workspace(workspace_id: str, request: Request, actor: Any = Depends(security_actor)) -> Workspace:
+    return request.app.state.platform.security_service.delete_workspace(workspace_id, actor=actor)
+
+
+@router.get("/apps", response_model=list[App])
+def list_apps(
+    request: Request,
+    tenant_id: str | None = None,
+    actor: Any = Depends(security_actor),
+) -> list[App]:
+    return request.app.state.platform.security_service.list_apps(tenant_id=tenant_id, actor=actor)
+
+
+@router.post("/apps", response_model=App, status_code=201)
+def create_app(payload: AppCreate, request: Request, actor: Any = Depends(security_actor)) -> App:
+    return request.app.state.platform.security_service.create_app(payload, actor=actor)
+
+
+@router.patch("/apps/{app_id}", response_model=App)
+def update_app(app_id: str, payload: AppUpdate, request: Request, actor: Any = Depends(security_actor)) -> App:
+    return request.app.state.platform.security_service.update_app(app_id, payload, actor=actor)
+
+
+@router.delete("/apps/{app_id}", response_model=App)
+def delete_app(app_id: str, request: Request, actor: Any = Depends(security_actor)) -> App:
+    return request.app.state.platform.security_service.delete_app(app_id, actor=actor)
 
 
 @router.get("/workspaces/{workspace_id}/members", response_model=list[Membership])

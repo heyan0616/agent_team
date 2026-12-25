@@ -1,4 +1,4 @@
-/* Nexus — Virtual Team OS · stylesheet entry
+/* Crewvane — Virtual Team OS · stylesheet entry
    Order matters: tokens → base → shared components → shell → page families. */
 @import './tokens.css';
 @import './base.css';

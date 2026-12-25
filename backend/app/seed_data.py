@@ -1,4 +1,4 @@
-"""Seed content for the local-first Nexus MVP.
+"""Seed content for the local-first Crewvane MVP.
 
 Everything here is ordinary editable definition data. Seeds are only written
 to a fresh workspace (or when `.nexus_seeded` is missing) so that a user's
@@ -262,7 +262,7 @@ def run(args):
 
     inline_guide = """# Inline Python example — text stats
 
-`scripts/run.py` runs inside Nexus's bounded Python sandbox.
+`scripts/run.py` runs inside Crewvane's bounded Python sandbox.
 
 - Input: `{"text": "..."}`.
 - Returns: `characters`, `words`, `sentences`, `average_word_length` and a
@@ -333,7 +333,7 @@ argument. `assets/sample-input.json` is ready to paste into Try it as-is.
             "instructions": instructions,
             "files": files,
             "license": "MIT",
-            "compatibility": "Nexus Skills 2.0",
+            "compatibility": "Crewvane Skills 2.0",
             "metadata": {
                 "example": "built-in",
                 "mode": str(execution.get("mode") or "instructions"),
@@ -609,7 +609,7 @@ def hives_seed() -> list[dict[str, Any]]:
                               "reviewer": "lens-reviewer", "final_aggregator": "atlas-strategist"},
             "budget": {"max_total_steps": 36, "max_runtime_seconds": 420, "max_model_calls": 24},
             "output": {"format": "markdown", "required_sections": ["Executive summary", "Launch direction", "Audience & evidence", "Risks & open questions", "Next steps"]},
-            "default_input": {"task": "Plan the launch narrative for Nexus, an AI-native workspace where specialist agents form a working virtual team."},
+            "default_input": {"task": "Plan the launch narrative for Crewvane, an AI-native workspace where specialist agents form a working virtual team."},
             "tags": ["launch", "marketing", "cross-functional"],
         },
         {

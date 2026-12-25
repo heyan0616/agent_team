@@ -68,7 +68,7 @@ class StudioDemoProvider:
         system = next((m.get("content", "") for m in messages if m.get("role") == "system"), "")
         if not agent:
             agent = {
-                "name": _extract_meta(system, "name") or "Nexus Assistant",
+                "name": _extract_meta(system, "name") or "Crewvane Assistant",
                 "role": _extract_meta(system, "role") or "Generalist",
                 "persona": {"style": "Principled and concrete"},
             }

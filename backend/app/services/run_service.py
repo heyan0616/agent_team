@@ -5,6 +5,7 @@ from typing import Any
 
 from app.core.auth import current_principal
 from app.core.errors import validation_error
+from app.core.tenancy import GENERAL_SCOPE, Scope, current_scope
 from app.domain.models import Run, RunControl, RunCreate, RunEvent, RunSummary
 
 
@@ -19,7 +20,10 @@ class RunService:
     @staticmethod
     def _visible(run: Run) -> bool:
         principal = current_principal()
-        return principal is None or run.workspace_id == principal.workspace_id
+        if principal is not None and run.workspace_id != principal.workspace_id:
+            return False
+        scope = current_scope() or Scope(GENERAL_SCOPE, GENERAL_SCOPE)
+        return run.tenant_id == scope.tenant_id and run.app_id == scope.app_id
 
     def _require_visible(self, run_id: str) -> Run:
         run = self.repo.require(run_id)

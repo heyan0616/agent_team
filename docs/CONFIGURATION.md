@@ -1,4 +1,4 @@
-# Nexus — Configuration
+# Crewvane — Configuration
 
 ## Source precedence
 
@@ -49,6 +49,32 @@ configured but unavailable, and the UI surfaces that state.
   Without it, the run fails with `deep_agents_unavailable` and does not fail over
   silently. Studio Demo Engine works offline; `openai_compatible` profiles use
   `ChatOpenAI` with the same environment-based credentials as native agents.
+
+## Agent engine selection (process-wide)
+
+- `runtime.agent_engine` is `native` (default) or `copilot`. Override it for one
+  process with `nexus serve --agent-engine copilot` (also `nexus worker --agent-engine
+  copilot`, `nexus validate --agent-engine copilot`) or `AVT_AGENT_ENGINE=copilot`.
+  `.env`/`${ENV}` substitution applies as with other config values. The choice is
+  read at startup and is not hot-swapped; every Agent, workflow `agent` node and
+  HIVE member in that process uses the same engine.
+- `runtime.copilot.executable` defaults to `copilot` (resolved through `PATH`); a
+  path may point at a specific installation. The CLI must be installed and logged
+  in (`copilot login`); Crewvane never reads or stores the GitHub credential.
+- `runtime.copilot.default_model` defaults to `""`, so Copilot runs must set a
+  model on the Agent (`copilot_model`) or workflow agent node
+  (`config.copilot_model`). Optional defaults are
+  `default_reasoning_effort` and `default_context_tier`; an Agent value overrides
+  a default and a node value overrides the Agent. `model_options` feeds the UI
+  suggestion list; actual availability is the signed-in account's Copilot plan.
+- Allowed reasoning efforts: `none|minimal|low|medium|high|xhigh|max`. Context
+  tiers: `default|long_context`. `auto` lets Copilot choose and is sent without
+  `--reasoning-effort`.
+- The CLI is invoked non-interactively with `--output-format json --no-color
+  --no-auto-update`. `allow_all_tools`, `allow_all_paths`, `allow_all_urls` and
+  `no_ask_user` default to `true` for autonomous runs; set them to `false` or use
+  `extra_args` for stricter CLI policy. `use_custom_instructions: false` keeps the
+  Crewvane-built system prompt instead of loading CLI custom instructions.
 
 ## PostgreSQL and durable queue (Phase 2E)
 
@@ -145,7 +171,7 @@ these runs as demo/output from that engine.
   approval gate (`require_approval_permissions`).
 - MCP is an optional extra: `uv pip install --python .venv/bin/python -e ".[integrations]"`
   (installs the `mcp` client). A missing package or unreachable server is an
-  actionable error; Nexus's own read-only MCP server is `nexus mcp-server`
+  actionable error; Crewvane's own read-only MCP server is `nexus mcp-server`
   (stdio by default, loopback-only Streamable HTTP with `--transport
   streamable-http`).
 - GitHub/Jira-style connectors are plain HTTP Tool recipes, not vendor-specific

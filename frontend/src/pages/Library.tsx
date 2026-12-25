@@ -71,7 +71,7 @@ const IMPLEMENTATIONS = [
 ];
 
 const IMPLEMENTATION_HINTS: Record<string, string> = {
-  builtin: 'Run a trusted handler that ships with the Nexus runtime.',
+  builtin: 'Run a trusted handler that ships with the Crewvane runtime.',
   http: 'Call an HTTP endpoint with a configured request template.',
   python: 'Run a small Python function in the guarded inline sandbox.',
   mcp: 'Call a tool exposed by a registered MCP server.',
@@ -1033,7 +1033,7 @@ function ToolEditorModal({
                   onChange={(event) => setHttpParams(event.target.value)}
                   className="mono textarea-code"
                   spellCheck={false}
-                  placeholder='{"q": "nexus"}'
+                  placeholder='{"q": "crewvane"}'
                 />
               </Field>
               <Field label="Request body" htmlFor="tool-http-body" hint="Optional JSON body. Leave empty for GET-style requests.">

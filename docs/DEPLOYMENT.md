@@ -1,11 +1,11 @@
-# Nexus — Deployment and operations (Phase 2G)
+# Crewvane — Deployment and operations (Phase 2G)
 
 This runbook covers the shipped container image and Docker Compose stack. The
-local `.venv` workflow in the README remains the fastest way to try Nexus;
+local `.venv` workflow in the README remains the fastest way to try Crewvane;
 this stack is the reproducible single-host deployment used for the Phase 2G
 smoke test.
 
-![Nexus deployment topology](diagrams/nexus-deployment.svg)
+![Crewvane deployment topology](diagrams/nexus-deployment.svg)
 
 ## Topology and process roles
 
@@ -19,7 +19,7 @@ stack starts one API and one worker on the same Docker host:
 | optional `postgres` | `postgres:17-alpine` | Shared definitions, Runs, events and (unless Redis is also selected) the durable queue |
 | optional `redis` | `redis:7-alpine` | Distributed queue only; definitions and runtime events stay in the other selected store |
 
-Both Nexus processes mount the named volume `data` at `/data`; it contains the
+Both Crewvane processes mount the named volume `data` at `/data`; it contains the
 shared workspace, artifacts, LangGraph checkpoints, evaluation history and the
 SQLite queue (when selected). The API is the only published service. It binds
 to `127.0.0.1:8000` by default; put a TLS-terminating reverse proxy in front
@@ -89,7 +89,7 @@ explicit. The base stack needs no database.
 | + both | `docker compose -f docker-compose.yml -f docker-compose.postgres.yml -f docker-compose.redis.yml up -d --build` | PostgreSQL | Redis (last overlay wins) |
 
 All overlays run on the same host. PostgreSQL migrations under
-`migrations/postgres/` are applied idempotently when a Nexus process starts.
+`migrations/postgres/` are applied idempotently when a Crewvane process starts.
 See [Durable workers and scale-out](SCALE_OUT.md) for queue semantics,
 recovery and the configuration keys.
 
@@ -100,7 +100,7 @@ throwaway stack. Named volumes are `nexus_data`, `nexus_pgdata` and
 
 ## Environment variables
 
-Compose passes these settings into both Nexus containers:
+Compose passes these settings into both Crewvane containers:
 
 | Variable | Default | Meaning |
 |---|---|---|

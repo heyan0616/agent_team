@@ -1,4 +1,4 @@
-// Shared API types for the Nexus Phase 1 frontend.
+// Shared API types for the Crewvane Phase 1 frontend.
 // Shapes mirror backend/app/domain/models.py + the documented HTTP contract.
 // Server-owned entities carry optional fields so the UI degrades gracefully
 // while the backend is still evolving.
@@ -79,6 +79,10 @@ export interface AgentInput {
   description?: string;
   category?: string;
   harness?: 'native' | 'deep_agents';
+  /** GitHub Copilot CLI options. Used when the platform engine is `copilot`. */
+  copilot_model?: string;
+  copilot_reasoning_effort?: string;
+  copilot_context_tier?: string;
   persona?: Persona;
   system_prompt?: string;
   model_profile?: string;
@@ -785,16 +789,37 @@ export interface SystemStatus {
   } & Record<string, unknown>;
   storage?: {
     type?: string;
+    definitions_backend?: string;
+    runtime_events_backend?: string;
     workspace?: string;
     artifact_count?: number;
     writeable?: boolean;
   } & Record<string, unknown>;
   scheduler?: { running?: boolean; job_count?: number; note?: string } & Record<string, unknown>;
+  agent_engine?: AgentEngineStatus;
   providers?: SystemProvider[];
   profiles?: SystemProfile[];
   counts?: Record<string, number>;
   limits?: Record<string, unknown>;
   [key: string]: unknown;
+}
+
+export interface AgentEngineStatus {
+  id: string;
+  label: string;
+  short_label?: string;
+  kind?: string;
+  available?: boolean;
+  version?: string | null;
+  executable?: string | null;
+  description?: string;
+  model_options?: string[];
+  reasoning_efforts?: string[];
+  context_tiers?: string[];
+  requires_model?: boolean;
+  default_model?: string;
+  default_reasoning_effort?: string;
+  default_context_tier?: string;
 }
 
 export interface SystemConfig {
@@ -938,4 +963,53 @@ export interface EvaluationResult {
   corpus_version?: string;
   results?: EvaluationTaskResult[];
   artifact_id?: string | null;
+}
+
+/* ───────────────────────────── tenants & apps (scope) ───────────────────── */
+
+/** A tenant is persisted by the security service as a Workspace. */
+export interface Workspace {
+  id: string;
+  name: string;
+  slug: string;
+  description: string;
+  owner_id: string;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface WorkspaceCreate {
+  name: string;
+  slug?: string;
+  description?: string;
+}
+
+/** One independent product App inside a tenant. */
+export interface App {
+  id: string;
+  app_id: string;
+  tenant_id: string;
+  name: string;
+  slug: string;
+  description: string;
+  icon: string;
+  enabled: boolean;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface AppCreate {
+  tenant_id: string;
+  name: string;
+  slug?: string;
+  description?: string;
+  icon?: string;
+}
+
+export interface AppUpdate {
+  name?: string;
+  slug?: string;
+  description?: string;
+  icon?: string;
+  enabled?: boolean;
 }

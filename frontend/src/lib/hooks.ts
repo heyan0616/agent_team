@@ -85,7 +85,7 @@ export function useNow(intervalMs = 1000, enabled = true): number {
 
 export function useDocumentTitle(title: string | undefined): void {
   useEffect(() => {
-    document.title = title ? `${title} · Nexus` : 'Nexus — Virtual Team OS';
+    document.title = title ? `${title} · Crewvane` : 'Crewvane — Virtual Team OS';
   }, [title]);
 }
 

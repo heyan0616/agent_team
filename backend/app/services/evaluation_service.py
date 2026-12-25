@@ -89,13 +89,30 @@ class EvaluationService:
 
     def __init__(self, platform: Any):
         self.platform = platform
-        self.root = platform.workspace / "evaluations"
-        self.root.mkdir(parents=True, exist_ok=True)
-        self.runs_dir = self.root / "runs"
-        self.runs_dir.mkdir(parents=True, exist_ok=True)
-        self.corpus_path = self.root / "corpus.json"
         self._lock = threading.RLock()
         self._seed_corpus_if_missing()
+
+    # ── persistence roots (shared general vs App-private) ──────────────
+
+    @property
+    def root(self) -> Path:
+        from app.core.tenancy import app_root, current_scope
+
+        scope = current_scope()
+        base = app_root(self.platform.workspace, scope) if scope else Path(self.platform.workspace)
+        root = base / "evaluations"
+        root.mkdir(parents=True, exist_ok=True)
+        return root
+
+    @property
+    def runs_dir(self) -> Path:
+        path = self.root / "runs"
+        path.mkdir(parents=True, exist_ok=True)
+        return path
+
+    @property
+    def corpus_path(self) -> Path:
+        return self.root / "corpus.json"
 
     # ── corpus ──────────────────────────────────────────────────────────
     def _seed_corpus_if_missing(self) -> None:
@@ -121,6 +138,7 @@ class EvaluationService:
 
     def corpus(self) -> dict[str, Any]:
         with self._lock:
+            self._seed_corpus_if_missing()
             raw = self._load_corpus()
         tasks: list[EvaluationTask] = []
         for item in raw["tasks"]:

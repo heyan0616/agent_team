@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from app.core.errors import AppError
+from app.core.tenancy import GENERAL_SCOPE, current_scope
 from app.core.utils import new_id
 
 logger = logging.getLogger("nexus.queue")
@@ -43,6 +44,25 @@ def _parse(value: Any) -> datetime | None:
         return None
 
 
+def resolve_queue_scope(
+    tenant_id: str | None = None, app_id: str | None = None,
+) -> tuple[str, str]:
+    """Resolve the tenant/app pair stored on a queue job.
+
+    Callers that act for a Run should pass the Run's scope explicitly.  Direct
+    enqueue calls inherit the active request scope, or General when there is
+    no scope context.
+    """
+    if tenant_id is None and app_id is None:
+        scope = current_scope()
+        if scope is None:
+            return GENERAL_SCOPE, GENERAL_SCOPE
+        return scope.tenant_id, scope.app_id
+    if not tenant_id or not app_id:
+        raise AppError("scope_required", "Send both tenant_id and app_id to enqueue a job.", 400)
+    return tenant_id, app_id
+
+
 @dataclass(slots=True)
 class QueueJob:
     id: str
@@ -60,6 +80,8 @@ class QueueJob:
     created_at: str | None
     updated_at: str | None
     finished_at: str | None
+    tenant_id: str = GENERAL_SCOPE
+    app_id: str = GENERAL_SCOPE
 
     def as_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -74,6 +96,7 @@ class JobQueue:
         self, kind: str, run_id: str = "", *, payload: dict[str, Any] | None = None,
         idempotency_key: str | None = None, max_attempts: int | None = None,
         available_at: datetime | None = None,
+        tenant_id: str | None = None, app_id: str | None = None,
     ) -> tuple[QueueJob, bool]:
         raise NotImplementedError
 
@@ -134,12 +157,22 @@ CREATE TABLE IF NOT EXISTS queue_jobs (
     error TEXT,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
-    finished_at TEXT
+    finished_at TEXT,
+    tenant_id TEXT NOT NULL DEFAULT 'general',
+    app_id TEXT NOT NULL DEFAULT 'general'
 );
-CREATE UNIQUE INDEX IF NOT EXISTS idx_queue_jobs_idempotency
-    ON queue_jobs(idempotency_key) WHERE idempotency_key IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_queue_jobs_claim ON queue_jobs(status, available_at, lease_expires_at);
 CREATE INDEX IF NOT EXISTS idx_queue_jobs_run ON queue_jobs(run_id);
+"""
+
+# Run after ALTERing databases created before scope-aware queue jobs.  The old
+# global unique index is replaced with a scope-qualified one, so two Apps can
+# use the same client-supplied idempotency key without colliding.
+SQLITE_SCOPE_INDEXES = """
+DROP INDEX IF EXISTS idx_queue_jobs_idempotency;
+CREATE UNIQUE INDEX IF NOT EXISTS uq_queue_jobs_scope_idempotency
+    ON queue_jobs(tenant_id, app_id, idempotency_key)
+    WHERE idempotency_key IS NOT NULL;
 """
 
 
@@ -162,6 +195,18 @@ class SQLiteJobQueue(JobQueue):
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self._connect() as conn:
             conn.executescript(SQLITE_SCHEMA)
+            columns = {
+                row["name"] for row in conn.execute("PRAGMA table_info(queue_jobs)").fetchall()
+            }
+            if "tenant_id" not in columns:
+                conn.execute(
+                    "ALTER TABLE queue_jobs ADD COLUMN tenant_id TEXT NOT NULL DEFAULT 'general'"
+                )
+            if "app_id" not in columns:
+                conn.execute(
+                    "ALTER TABLE queue_jobs ADD COLUMN app_id TEXT NOT NULL DEFAULT 'general'"
+                )
+            conn.executescript(SQLITE_SCOPE_INDEXES)
 
     def _connect(self) -> sqlite3.Connection:
         conn = sqlite3.connect(str(self.path), timeout=15.0, isolation_level=None)
@@ -174,13 +219,17 @@ class SQLiteJobQueue(JobQueue):
         self, kind: str, run_id: str = "", *, payload: dict[str, Any] | None = None,
         idempotency_key: str | None = None, max_attempts: int | None = None,
         available_at: datetime | None = None,
+        tenant_id: str | None = None, app_id: str | None = None,
     ) -> tuple[QueueJob, bool]:
         now = _now()
         avail = available_at or now
+        tenant_id, app_id = resolve_queue_scope(tenant_id, app_id)
         with self._connect() as conn:
             if idempotency_key:
                 row = conn.execute(
-                    "SELECT * FROM queue_jobs WHERE idempotency_key = ?", (idempotency_key,),
+                    """SELECT * FROM queue_jobs
+                       WHERE tenant_id = ? AND app_id = ? AND idempotency_key = ?""",
+                    (tenant_id, app_id, idempotency_key),
                 ).fetchone()
                 if row is not None:
                     return _job_from_sqlite(row), False
@@ -188,18 +237,21 @@ class SQLiteJobQueue(JobQueue):
             try:
                 conn.execute(
                     """INSERT INTO queue_jobs (id, kind, run_id, payload, status, attempts,
-                           max_attempts, idempotency_key, available_at, created_at, updated_at)
-                       VALUES (?, ?, ?, ?, 'queued', 0, ?, ?, ?, ?, ?)""",
+                           max_attempts, idempotency_key, available_at, created_at, updated_at,
+                           tenant_id, app_id)
+                       VALUES (?, ?, ?, ?, 'queued', 0, ?, ?, ?, ?, ?, ?, ?)""",
                     (
                         job_id, kind, run_id, json.dumps(payload or {}, ensure_ascii=False),
                         int(max_attempts if max_attempts is not None else 3), idempotency_key,
-                        _iso(avail), _iso(now), _iso(now),
+                        _iso(avail), _iso(now), _iso(now), tenant_id, app_id,
                     ),
                 )
             except sqlite3.IntegrityError:
                 if idempotency_key:
                     row = conn.execute(
-                        "SELECT * FROM queue_jobs WHERE idempotency_key = ?", (idempotency_key,),
+                        """SELECT * FROM queue_jobs
+                           WHERE tenant_id = ? AND app_id = ? AND idempotency_key = ?""",
+                        (tenant_id, app_id, idempotency_key),
                     ).fetchone()
                     if row is not None:
                         return _job_from_sqlite(row), False
@@ -413,28 +465,34 @@ class PostgresJobQueue(JobQueue):
         self, kind: str, run_id: str = "", *, payload: dict[str, Any] | None = None,
         idempotency_key: str | None = None, max_attempts: int | None = None,
         available_at: datetime | None = None,
+        tenant_id: str | None = None, app_id: str | None = None,
     ) -> tuple[QueueJob, bool]:
         now = _now()
         avail = available_at or now
         job_id = new_id("job")
+        tenant_id, app_id = resolve_queue_scope(tenant_id, app_id)
         with self.repo._connect() as conn:
             row = conn.execute(
                 """INSERT INTO queue_jobs (id, kind, run_id, payload, status, attempts,
-                       max_attempts, idempotency_key, available_at, created_at, updated_at)
-                   VALUES (%s, %s, %s, %s::jsonb, 'queued', 0, %s, %s, %s, %s, %s)
-                   ON CONFLICT (idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING
+                       max_attempts, idempotency_key, available_at, created_at, updated_at,
+                       tenant_id, app_id)
+                   VALUES (%s, %s, %s, %s::jsonb, 'queued', 0, %s, %s, %s, %s, %s, %s, %s)
+                   ON CONFLICT (tenant_id, app_id, idempotency_key)
+                       WHERE idempotency_key IS NOT NULL DO NOTHING
                    RETURNING *""",
                 (
                     job_id, kind, run_id, self.repo._json(payload or {}),
                     int(max_attempts if max_attempts is not None else 3), idempotency_key,
-                    avail, now, now,
+                    avail, now, now, tenant_id, app_id,
                 ),
             ).fetchone()
             if row is not None:
                 return _pg_job(row), True
             if idempotency_key:
                 existing = conn.execute(
-                    "SELECT * FROM queue_jobs WHERE idempotency_key = %s", (idempotency_key,),
+                    """SELECT * FROM queue_jobs
+                       WHERE tenant_id = %s AND app_id = %s AND idempotency_key = %s""",
+                    (tenant_id, app_id, idempotency_key),
                 ).fetchone()
                 if existing is not None:
                     return _pg_job(existing), False

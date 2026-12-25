@@ -1,6 +1,6 @@
-# Nexus Skills 2.0 — Skill Studio and executable capabilities
+# Crewvane Skills 2.0 — Skill Studio and executable capabilities
 
-A Nexus Skill is a **portable capability package**, not just an instruction
+A Crewvane Skill is a **portable capability package**, not just an instruction
 blob. It carries a discovery description, a playbook, optional bundled files,
 and an optional executable entrypoint. The same record can be as small as a
 prompt or as large as a trusted backend handler — without changing the way
@@ -17,7 +17,7 @@ agents attach to it.
 The common design is **progressive disclosure**: discovery information is
 small, instructions are loaded when activated, and files or executable logic
 are only reached when needed. The host — not the skill author — owns the
-execution boundary. Nexus adopts that shape while keeping its existing
+execution boundary. Crewvane adopts that shape while keeping its existing
 platform contracts: tool allowlists, Run gates, approvals, Step records and
 audit.
 

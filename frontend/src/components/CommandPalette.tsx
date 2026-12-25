@@ -226,7 +226,7 @@ export default function CommandPalette({ open, onClose }: { open: boolean; onClo
             onChange={(event) => setQuery(event.target.value)}
             onKeyDown={onInputKeyDown}
             placeholder="Search agents, workflows, runs, pages…"
-            aria-label="Search Nexus"
+            aria-label="Search Crewvane"
             autoComplete="off"
             spellCheck={false}
             role="combobox"
@@ -294,7 +294,7 @@ export default function CommandPalette({ open, onClose }: { open: boolean; onClo
             <Kbd>↵</Kbd> to open
           </span>
           <span className="palette-foot-spacer" />
-          <span>Nexus command palette</span>
+          <span>Crewvane command palette</span>
         </div>
       </div>
     </div>,

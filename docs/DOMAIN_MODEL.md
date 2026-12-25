@@ -1,4 +1,4 @@
-# Nexus — Domain Model
+# Crewvane — Domain Model
 
 All identifiers are stable strings. Slugs are human-friendly and unique per
 entity type. Definitions are versioned; Run snapshots are immutable.
@@ -8,7 +8,8 @@ entity type. Definitions are versioned; Run snapshots are immutable.
 `id · slug · name · role · description · persona · system_prompt ·
 model_profile · skills[] · tools[] · context_policy · execution_policy ·
 tool_policy · output_schema · memory_policy · fallback_profiles[] ·
-quality_gate · avatar · tags[] · version · enabled · harness · timestamps`
+quality_gate · avatar · tags[] · version · enabled · harness · copilot_model ·
+copilot_reasoning_effort · copilot_context_tier · timestamps`
 
 - `persona`: `style` + `principles[]`, so an agent is more than a label.
 - `skills` / `tools`: slugs resolved by the registries at runtime.
@@ -18,8 +19,15 @@ quality_gate · avatar · tags[] · version · enabled · harness · timestamps`
 - `avatar`: `{color, icon}` tokens interpreted by the UI’s consistent Lucide
   avatar system.
 - `harness`: `native` (default, platform agent loop) or `deep_agents` (opt-in
-  real Deep Agents runtime with the Nexus tool bridge and the optional
+  real Deep Agents runtime with the Crewvane tool bridge and the optional
   `.[deepagents]` dependency).
+- `copilot_model`, `copilot_reasoning_effort`, `copilot_context_tier`: GitHub
+  Copilot CLI choices when the process-level `runtime.agent_engine` is
+  `copilot`. `copilot_model` is required unless a workflow agent node overrides
+  it or `runtime.copilot.default_model` is set. Reasoning effort is one of
+  `none|minimal|low|medium|high|xhigh|max`; context tier is `default|long_context`.
+  `auto` cannot be paired with a reasoning effort. Under the `native` engine
+  these fields are ignored; `harness` is ignored under `copilot`.
 - `memory_policy`: `{enabled?, namespace, retention? (default 20, max 200),
   max_chars? (default 4000), recall_limit? (default 5, max 50)}`. A non-empty
   namespace is required for cross-run memory; `enabled: false` disables it.
@@ -98,6 +106,11 @@ output_mapping{} · retry_policy · timeout_seconds · position{x,y}`.
 Types: `start`, `end`, `agent`, `tool`, `condition`, `parallel`, `join`,
 `human_approval`, `subflow`, `transform`, `delay`.
 
+For an `agent` node under the Copilot engine, `config.copilot_model`,
+`config.copilot_reasoning_effort` and `config.copilot_context_tier` override the
+referenced Agent's settings for that node only. They are validated by workflow
+validation and passed to the CLI at dispatch.
+
 Edge: `id · source · target · condition? · label?`.
 
 Condition config is data-only:
@@ -136,7 +149,7 @@ self-looping is allowed.
 
 ## Run / Step / Event / Artifact
 
-- **Run**: `id · title · orchestration_type(agent|workflow|hive) · target_id ·
+- **Run**: `id · tenant_id · app_id · title · orchestration_type(agent|workflow|hive) · target_id ·
   target_slug · target_name · target_version · status · progress · task ·
   input · definition_snapshot · result · error · current_step_id · steps[] ·
   approvals[] · artifacts[] · hive_state? · budget_usage · retried_from? ·
@@ -223,8 +236,18 @@ failure_policy · next_run_at? · last_run_at? · last_run_id? · last_status?`.
 `Principal` is the authenticated caller for one request or operation:
 `user_id · name · role(admin|operator|viewer) · workspace_id · scopes[] ·
 token_id? · via(token|local|webhook)`. `Workspace` owns `id · name · slug ·
-description · owner_id · timestamps`. `Membership` joins a user and workspace
-with a role. `User` has `id · name · email · role · disabled · timestamps`.
+description · owner_id · timestamps`. A Workspace is a tenant and can own
+multiple `App`s: `id · app_id · tenant_id · name · slug · description · icon ·
+enabled · timestamps` (`App.app_id` defaults to its `id`). `Membership` joins
+a user and workspace with a role. `User` has `id · name · email · role ·
+disabled · timestamps`.
+
+`ScopedRecord` is the base for definitions and Run/Schedule models and adds
+`tenant_id` + `app_id` (default `general`, the shared read-only template
+catalog). A request selects an App with `X-Tenant-Id` + `X-App-Id` (or the
+WebSocket query fields); its `Scope` lives in a `ContextVar`. App-private
+definitions shadow General definitions by slug; mutating a General record from
+an App is forbidden. Slugs are unique within a scope; ids remain global.
 
 `TokenRecord` persists only `token_hash` (SHA-256), `token_prefix`,
 `user_id`, `workspace_id`, `scopes[]`, `expires_at`, `revoked_at` and
@@ -233,11 +256,11 @@ timestamps; `TokenCreated` returns the raw `token` once beside its
 actor_name · actor_type · workspace_id · action · resource_type ·
 resource_id · outcome · detail{}` with credential-shaped detail redacted.
 
-Run and RunSummary carry `workspace_id` and `created_by`. Project data
-(definitions, conversations, schedules, runs, artifacts and integration state)
-is filtered to the caller's active workspace; cross-workspace access returns
-not-found. The local unauthenticated principal is the seeded admin in
-`ws_default`.
+Run and RunSummary carry `workspace_id` (legacy owner), `created_by`,
+`tenant_id` and `app_id`. Project data (definitions, conversations, schedules,
+runs, artifacts and integration state) is filtered to the caller's tenant and
+the selected App; cross-workspace or cross-App access returns not-found. The
+local unauthenticated principal is the seeded admin in `ws_default`.
 
 ## Webhooks
 

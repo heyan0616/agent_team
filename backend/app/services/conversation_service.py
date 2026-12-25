@@ -126,7 +126,7 @@ class ConversationService:
                 lines += ["", "**Before we build, please confirm:**"] + [f"- {q}" for q in blueprint.open_questions]
                 lines += ["", "Reply with answers and I will refine the draft."]
             assistant = self._add(
-                conversation_id, "assistant", "Nexus Consultant", "\n".join(lines),
+                conversation_id, "assistant", "Crewvane Consultant", "\n".join(lines),
                 content_type="blueprint",
                 metadata={"blueprint": blueprint.model_dump(mode="json")},
             )
@@ -134,7 +134,7 @@ class ConversationService:
 
         if conv.target_type == "run":
             assistant = self._add(
-                conversation_id, "assistant", "Nexus", "This conversation is linked to a run. Open the run to inspect its progress and artifacts.",
+                conversation_id, "assistant", "Crewvane", "This conversation is linked to a run. Open the run to inspect its progress and artifacts.",
                 content_type="run_ref", metadata={"run_id": conv.target_id}, run_id=conv.target_id,
             )
             return {"user_message": user_message, "assistant_message": assistant}
@@ -157,7 +157,7 @@ class ConversationService:
             ))
             self._publish(conversation_id, "run.started", run_id=run.id, run=self.platform.run_service.summary(run).model_dump(mode="json"))
             assistant = self._add(
-                conversation_id, "assistant", "Nexus", f"Started **{target.name}** for this request. Run `{run.id}` is now {str(run.status).upper()}.",
+                conversation_id, "assistant", "Crewvane", f"Started **{target.name}** for this request. Run `{run.id}` is now {str(run.status).upper()}.",
                 content_type="run_ref", metadata={"run_id": run.id}, run_id=run.id,
             )
             return {"user_message": user_message, "assistant_message": assistant, "run": run}

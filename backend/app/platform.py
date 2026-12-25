@@ -26,7 +26,9 @@ from app.repositories.postgres import (
     PostgresRepository,
     PostgresRunRepository,
 )
+from app.repositories.scoped import ScopedConversationRepository, ScopedDefinitionStore, ScopedRunRepository
 from app.runtime.agent_executor import AgentExecutor
+from app.runtime.copilot_engine import CopilotCliEngine, resolve_agent_engine
 from app.runtime.hive_engine import HiveEngine
 from app.runtime.job_queue import create_job_queue
 from app.runtime.langgraph_engine import LangGraphWorkflowEngine
@@ -152,14 +154,16 @@ class Platform:
             self.postgres = PostgresRepository(dsn)
             self.postgres.ensure_schema()
         if pg_enabled or def_backend == "postgres":
-            self.defs = PostgresDefinitionStore(self.postgres)  # type: ignore[arg-type]
+            shared_defs = PostgresDefinitionStore(self.postgres)  # type: ignore[arg-type]
         else:
-            self.defs = FilesystemDefinitionStore(self.workspace)
+            shared_defs = FilesystemDefinitionStore(self.workspace)
+        self.defs = ScopedDefinitionStore(self, shared_defs)
         if pg_enabled or run_backend == "postgres":
-            self.runs = PostgresRunRepository(self.postgres)  # type: ignore[arg-type]
+            shared_runs = PostgresRunRepository(self.postgres)  # type: ignore[arg-type]
         else:
-            self.runs = FilesystemRunRepository(self.workspace)
-        self.conversations = FilesystemConversationRepository(self.workspace)
+            shared_runs = FilesystemRunRepository(self.workspace)
+        self.runs = ScopedRunRepository(self, shared_runs)
+        self.conversations = ScopedConversationRepository(self, FilesystemConversationRepository(self.workspace))
         self.artifacts = ArtifactStore(self.workspace)
         self.path_guard = PathGuard(self.workspace, self.config.section("safety"))
         self.bus = EventBus()
@@ -167,6 +171,8 @@ class Platform:
 
         # Runtime components share this platform object.
         self.run_manager = RunManager(self)
+        self.agent_engine = resolve_agent_engine(self.config)
+        self.copilot_engine = CopilotCliEngine(self)
         self.tool_runtime = ToolRuntime(self)
         self.skill_runtime = SkillRuntime(self)
         self.agent_executor = AgentExecutor(self)

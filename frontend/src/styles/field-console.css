@@ -88,7 +88,9 @@ h3 {
 }
 
 .page-head-text {
+  flex: 1 1 280px;
   gap: 5px;
+  max-width: none;
 }
 
 .page-title {
@@ -97,10 +99,20 @@ h3 {
 }
 
 .page-desc {
-  max-width: 76ch;
+  max-width: none;
   font-size: 13px;
   line-height: 1.55;
   color: var(--muted);
+}
+
+@media (max-width: 720px) {
+  .page-head-text {
+    flex-basis: 100%;
+  }
+
+  .page-head .page-actions {
+    min-height: 33px;
+  }
 }
 
 .eyebrow {
@@ -2467,4 +2479,355 @@ html[data-reduce-motion='true'] .hive-dossier { animation: none; }
  .hive-dossier-grid { grid-template-columns: 1fr; }
  .hive-dossier-name { font-size: 18px; }
  .hive-dossier-watermark { font-size: 42px; }
+}
+
+/* ------------------------------------------------------- runtime status panel
+   A low-profile status strip in the sidebar foot: two side-by-side channels
+   (storage and agent engine) keep the runtime readable without crowding the
+   navigation. The whole strip remains one click target for a manual recheck. */
+.runtime-panel {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 9px 9px;
+  border: 1px solid var(--border);
+  border-left: 2px solid rgba(var(--primary-rgb), 0.62);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--text-soft);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color var(--dur) var(--ease), background var(--dur) var(--ease);
+}
+
+.runtime-panel:hover {
+  border-color: var(--border-strong);
+  border-left-color: var(--primary);
+  background: var(--panel-2);
+}
+
+.runtime-panel:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.runtime-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+}
+
+.runtime-panel-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.runtime-panel-head-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+.runtime-panel-eyebrow {
+  overflow: hidden;
+  color: var(--text-soft);
+  font-family: var(--font-mono);
+  font-size: 8px;
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: 0.13em;
+  text-overflow: ellipsis;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.runtime-panel-version {
+  overflow: hidden;
+  color: var(--faint);
+  font-family: var(--font-mono);
+  font-size: 8px;
+  line-height: 1.2;
+  letter-spacing: 0.02em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.runtime-panel-state {
+  flex: none;
+  padding: 2px 4px;
+  border: 1px solid var(--border-soft);
+  border-radius: 2px;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 7.5px;
+  font-weight: 500;
+  line-height: 1.1;
+  letter-spacing: 0.12em;
+}
+
+.runtime-panel-state.is-live {
+  border-color: var(--success);
+  background: var(--success-soft);
+  color: var(--success);
+}
+
+.runtime-panel-refresh {
+  flex: none;
+  color: var(--faint);
+  transition: color var(--dur) var(--ease), transform var(--dur) var(--ease);
+}
+
+.runtime-panel:hover .runtime-panel-refresh {
+  color: var(--primary-strong);
+  transform: rotate(35deg);
+}
+
+.runtime-orb {
+  position: relative;
+  display: block;
+  flex: 0 0 6px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+
+.runtime-orb.is-live {
+  background: var(--success);
+}
+
+.runtime-orb.is-live::after {
+  content: '';
+  position: absolute;
+  inset: -4px;
+  border: 1px solid var(--success);
+  border-radius: 50%;
+  opacity: 0;
+  animation: runtime-orb-ping 2.8s ease-out infinite;
+}
+
+.runtime-orb.is-syncing {
+  background: var(--warning);
+  animation: runtime-orb-breathe 1.2s ease-in-out infinite;
+}
+
+.runtime-orb.is-offline {
+  background: var(--danger);
+}
+
+.runtime-panel-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: stretch;
+}
+
+.runtime-panel-cell {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  padding: 0 7px 1px 0;
+}
+
+.runtime-panel-cell + .runtime-panel-cell {
+  padding-right: 0;
+  padding-left: 8px;
+  border-left: 1px solid var(--border-soft);
+}
+
+.runtime-panel-icon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 21px;
+  height: 21px;
+  border-radius: 5px;
+  background: var(--primary-soft);
+  color: var(--primary-strong);
+}
+
+.runtime-panel-cell.is-warning .runtime-panel-icon {
+  background: var(--warning-soft);
+  color: var(--warning);
+}
+
+.runtime-panel-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.runtime-panel-value {
+  overflow: hidden;
+  color: var(--text);
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: -0.005em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.runtime-panel-meta {
+  overflow: hidden;
+  color: var(--faint);
+  font-family: var(--font-mono);
+  font-size: 7.5px;
+  line-height: 1.25;
+  letter-spacing: 0.06em;
+  text-overflow: ellipsis;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.runtime-panel-cell.is-warning .runtime-panel-meta {
+  color: var(--warning);
+}
+
+@keyframes runtime-orb-ping {
+  0% { transform: scale(0.65); opacity: 0.65; }
+  65%, 100% { transform: scale(1.5); opacity: 0; }
+}
+
+@keyframes runtime-orb-breathe {
+  0%, 100% { opacity: 0.45; }
+  50% { opacity: 1; }
+}
+
+@media (min-width: 1081px) {
+  .app-shell.is-collapsed .runtime-panel {
+    align-items: center;
+    gap: 5px;
+    padding: 7px 4px;
+    border-left-width: 1px;
+  }
+
+  .app-shell.is-collapsed .runtime-panel-head {
+    justify-content: center;
+  }
+
+  .app-shell.is-collapsed .runtime-panel-eyebrow,
+  .app-shell.is-collapsed .runtime-panel-head-right,
+  .app-shell.is-collapsed .runtime-panel-copy {
+    display: none;
+  }
+
+  .app-shell.is-collapsed .runtime-panel-grid {
+    grid-template-columns: 1fr;
+    gap: 4px;
+    width: 100%;
+  }
+
+  .app-shell.is-collapsed .runtime-panel-cell {
+    justify-content: center;
+    padding: 3px 0;
+  }
+
+  .app-shell.is-collapsed .runtime-panel-cell + .runtime-panel-cell {
+    padding-top: 5px;
+    padding-left: 0;
+    border-top: 1px solid var(--border-soft);
+    border-left: 0;
+  }
+
+  .app-shell.is-collapsed .runtime-panel-icon {
+    width: 22px;
+    height: 22px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .runtime-orb.is-live::after,
+  .runtime-orb.is-syncing {
+    animation: none;
+  }
+}
+
+/* ----------------------------------------------- Copilot model/effort fields */
+.copilot-agent-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid var(--border-soft);
+  border-left: 2px solid rgba(var(--primary-rgb), 0.55);
+  border-radius: 4px;
+  background: var(--panel-2);
+}
+
+.copilot-agent-fields .callout {
+  margin: 0;
+}
+
+.copilot-agent-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0;
+  color: var(--muted);
+  font-size: 10.5px;
+  line-height: 1.5;
+}
+
+.copilot-agent-note svg {
+  flex: none;
+  margin-top: 1px;
+  color: var(--primary-strong);
+}
+
+.flow-copilot-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px;
+  border: 1px solid var(--border-soft);
+  border-left: 2px solid rgba(var(--primary-rgb), 0.55);
+  border-radius: 4px;
+  background: var(--panel-2);
+}
+
+.flow-copilot-fields-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-soft);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.flow-copilot-fields-head > svg {
+  flex: none;
+  color: var(--primary-strong);
+}
+
+.flow-copilot-optional {
+  margin-left: auto;
+  padding: 1px 4px;
+  border: 1px solid var(--border-soft);
+  border-radius: 2px;
+  color: var(--faint);
+  font-size: 8px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+}
+
+.flow-copilot-fields > .field-note {
+  margin: 0;
+}
+
+.flow-copilot-fields .form-grid {
+  margin-top: 1px;
 }

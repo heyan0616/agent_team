@@ -20,7 +20,13 @@ def _set_workspace_env(workspace: str | None) -> None:
         os.environ["AVT_WORKSPACE_DIR"] = str(workspace)
 
 
-def _validate(workspace: str | None) -> int:
+def _set_agent_engine_env(agent_engine: str | None) -> None:
+    if agent_engine:
+        os.environ["AVT_AGENT_ENGINE"] = str(agent_engine)
+
+
+def _validate(workspace: str | None, agent_engine: str | None = None) -> int:
+    _set_agent_engine_env(agent_engine)
     platform = Platform(workspace_dir=workspace)
     bootstrap_services(platform, seed=False, start_scheduler=False)
     definitions = platform.defs
@@ -118,6 +124,7 @@ def _revoke_token(args: argparse.Namespace) -> int:
 
 def _serve(args: argparse.Namespace) -> int:
     _set_workspace_env(args.workspace)
+    _set_agent_engine_env(getattr(args, "agent_engine", None))
     if args.workspace:
         os.environ["AVT_WORKSPACE_DIR"] = str(args.workspace)
     if args.no_seed:
@@ -132,7 +139,7 @@ def _serve(args: argparse.Namespace) -> int:
     config = ConfigManager(workspace)
     host = args.host or os.environ.get("AVT_HOST") or str(config.get("app.host", "127.0.0.1"))
     port = args.port or int(os.environ.get("AVT_PORT") or config.get("app.port", 8000))
-    print(f"Nexus → http://{host}:{port}  (workspace: {workspace})")
+    print(f"Crewvane → http://{host}:{port}  (workspace: {workspace})")
     uvicorn.run("app.main:app", host=host, port=port, reload=args.reload, log_level=config.get("app.log_level", "info"))
     return 0
 
@@ -176,6 +183,7 @@ def _worker(args: argparse.Namespace) -> int:
 
     if args.workspace:
         os.environ["AVT_WORKSPACE_DIR"] = str(Path(args.workspace).expanduser().resolve())
+    _set_agent_engine_env(getattr(args, "agent_engine", None))
     platform = Platform(workspace_dir=args.workspace)
     if not bool(platform.config.get("runtime.queue.enabled", False)):
         print(
@@ -222,7 +230,7 @@ def _worker(args: argparse.Namespace) -> int:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="nexus", description="Nexus — Virtual Team OS (Phase 1)")
+    parser = argparse.ArgumentParser(prog="nexus", description="Crewvane — Virtual Team OS (Phase 1)")
     sub = parser.add_subparsers(dest="command", required=True)
 
     serve = sub.add_parser("serve", help="Run the API + built SPA")
@@ -232,9 +240,16 @@ def build_parser() -> argparse.ArgumentParser:
     serve.add_argument("--reload", action="store_true")
     serve.add_argument("--no-seed", action="store_true")
     serve.add_argument("--no-scheduler", action="store_true")
+    serve.add_argument(
+        "--agent-engine",
+        choices=["native", "copilot"],
+        default=None,
+        help="Global agent engine for this process (default: runtime.agent_engine)",
+    )
 
     validate = sub.add_parser("validate", help="Validate definitions and references in the workspace")
     validate.add_argument("--workspace", default=None)
+    validate.add_argument("--agent-engine", choices=["native", "copilot"], default=None)
 
     migrate = sub.add_parser("migrate-postgres", help="Validate/local import plan for the reserved PostgreSQL schema")
     migrate.add_argument("--dry-run", action="store_true", help="Print the import plan without connecting")
@@ -258,7 +273,7 @@ def build_parser() -> argparse.ArgumentParser:
     revoke_token.add_argument("--workspace", default=None)
 
     mcp_server = sub.add_parser(
-        "mcp-server", help="Run the read-only Nexus MCP server (stdio by default)",
+        "mcp-server", help="Run the read-only Crewvane MCP server (stdio by default)",
     )
     mcp_server.add_argument("--workspace", default=None, help="Data workspace directory")
     mcp_server.add_argument("--workspace-id", default="ws_default", help="Security workspace id")
@@ -272,6 +287,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     worker = sub.add_parser("worker", help="Run a dedicated durable queue worker (requires runtime.queue.enabled)")
     worker.add_argument("--workspace", default=None, help="Data workspace directory")
+    worker.add_argument("--agent-engine", choices=["native", "copilot"], default=None)
 
     # Compatibility: `nexus` / `nexus --help` show help but no required error.
     parser.set_defaults(_parser=parser)
@@ -284,7 +300,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "serve":
         return _serve(args)
     if args.command == "validate":
-        return _validate(args.workspace)
+        return _validate(args.workspace, args.agent_engine)
     if args.command == "migrate-postgres":
         return _migrate_postgres(args)
     if args.command == "create-token":

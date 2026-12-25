@@ -1,6 +1,6 @@
 import { useId, useMemo, useState } from 'react';
 import type { FormEvent } from 'react';
-import { Bot, Check, Loader2, Palette, Save, Settings2, ShieldCheck, Sparkles, Wrench } from 'lucide-react';
+import { Bot, Check, Cpu, Loader2, Palette, Save, Settings2, ShieldCheck, Sparkles, Wrench } from 'lucide-react';
 import type { Agent, AgentInput, Collection, QualityGate, Skill, Tool } from '../api/types';
 import { errorMessage } from '../api/client';
 import { useApi } from '../lib/hooks';
@@ -43,6 +43,8 @@ export default function AgentForm({ initial = null, categories = [], submitLabel
   const system = useSystem();
   const uid = useId();
   const isEdit = Boolean(initial?.id);
+  const engineStatus = system.status?.agent_engine;
+  const copilotEngine = engineStatus?.id === 'copilot';
 
   const [name, setName] = useState(initial?.name ?? '');
   const [slug, setSlug] = useState(initial?.slug ?? '');
@@ -59,6 +61,13 @@ export default function AgentForm({ initial = null, categories = [], submitLabel
   const [systemPrompt, setSystemPrompt] = useState(initial?.system_prompt ?? '');
   const [modelProfile, setModelProfile] = useState(initial?.model_profile ?? '');
   const [fallbackProfiles, setFallbackProfiles] = useState<string[]>(initial?.fallback_profiles ?? []);
+  const [copilotModel, setCopilotModel] = useState(initial?.copilot_model ?? engineStatus?.default_model ?? '');
+  const [copilotEffort, setCopilotEffort] = useState(
+    initial?.copilot_reasoning_effort ?? engineStatus?.default_reasoning_effort ?? '',
+  );
+  const [copilotContextTier, setCopilotContextTier] = useState(
+    initial?.copilot_context_tier ?? engineStatus?.default_context_tier ?? '',
+  );
 
   const [skills, setSkills] = useState<string[]>(initial?.skills ?? []);
   const [tools, setTools] = useState<string[]>(initial?.tools ?? []);
@@ -134,6 +143,13 @@ export default function AgentForm({ initial = null, categories = [], submitLabel
     return [...set];
   }, [system.profiles, modelProfile]);
 
+  const copilotModelOptions = useMemo(() => {
+    const set = new Set<string>(engineStatus?.model_options ?? []);
+    if (copilotModel.trim()) set.add(copilotModel.trim());
+    if (engineStatus?.default_model) set.add(engineStatus.default_model);
+    return [...set];
+  }, [engineStatus, copilotModel]);
+
   const toggleIn = (list: string[], value: string, checked: boolean) =>
     checked ? (list.includes(value) ? list : [...list, value]) : list.filter((item) => item !== value);
 
@@ -156,6 +172,20 @@ export default function AgentForm({ initial = null, categories = [], submitLabel
     if (slug.trim() && !/^[a-z0-9][a-z0-9_-]*$/.test(slug.trim())) {
       setError('Slug may only contain lowercase letters, numbers, hyphens and underscores.');
       return;
+    }
+    if (copilotEngine) {
+      if (engineStatus?.requires_model && !copilotModel.trim() && !engineStatus?.default_model) {
+        setError('Choose a Copilot model for this agent (or set runtime.copilot.default_model).');
+        return;
+      }
+      if (
+        copilotModel.trim().toLowerCase() !== 'auto' &&
+        !copilotEffort.trim() &&
+        !engineStatus?.default_reasoning_effort
+      ) {
+        setError('Choose a Copilot reasoning effort for this agent.');
+        return;
+      }
     }
     let parsedSteps: number | undefined;
     let parsedCalls: number | undefined;
@@ -226,6 +256,13 @@ export default function AgentForm({ initial = null, categories = [], submitLabel
       system_prompt: systemPrompt,
       model_profile: modelProfile.trim() || 'default_reasoning',
       fallback_profiles: fallbackProfiles.map((item) => item.trim()).filter(Boolean),
+      ...(copilotEngine
+        ? {
+            copilot_model: copilotModel.trim() || undefined,
+            copilot_reasoning_effort: copilotModel.trim().toLowerCase() === 'auto' ? '' : copilotEffort.trim(),
+            copilot_context_tier: copilotContextTier.trim(),
+          }
+        : {}),
       skills,
       tools,
       execution_policy: execution_policy as AgentInput['execution_policy'],
@@ -268,7 +305,7 @@ export default function AgentForm({ initial = null, categories = [], submitLabel
           </span>
           <div>
             <h3>Identity</h3>
-            <p>Who this teammate is and how they appear across Nexus.</p>
+            <p>Who this teammate is and how they appear across Crewvane.</p>
           </div>
         </header>
 
@@ -441,10 +478,100 @@ export default function AgentForm({ initial = null, categories = [], submitLabel
           </span>
           <div>
             <h3>Capabilities</h3>
-            <p>Choose the model profile, skills and tools this agent may use.</p>
+            <p>
+              {copilotEngine
+                ? 'Choose the Copilot CLI model and the skills and tools this agent may use.'
+                : 'Choose the model profile, skills and tools this agent may use.'}
+            </p>
           </div>
         </header>
 
+        {copilotEngine ? (
+          <div className="copilot-agent-fields">
+            <Callout tone={engineStatus?.available === false ? 'warning' : 'info'} title="GitHub Copilot CLI engine is active">
+              {engineStatus?.available === false
+                ? 'The Copilot CLI was not found on the server. Install it or set runtime.copilot.executable.'
+                : 'Every agent call runs through the local Copilot CLI. The model and effort below are passed as CLI flags; workflow nodes can override them.'}
+            </Callout>
+            <div className="form-grid cols-2">
+              <Field
+                label="Copilot model"
+                htmlFor={`${uid}-copilot-model`}
+                required={engineStatus?.requires_model !== false}
+                hint="The Copilot model passed to --model. Model availability is governed by your Copilot subscription."
+              >
+                <>
+                  <Input
+                    id={`${uid}-copilot-model`}
+                    list={`${uid}-copilot-models`}
+                    value={copilotModel}
+                    onChange={(event) => setCopilotModel(event.target.value)}
+                    placeholder={engineStatus?.default_model || 'e.g. auto or a model id'}
+                    autoComplete="off"
+                    spellCheck={false}
+                    className="mono"
+                  />
+                  <datalist id={`${uid}-copilot-models`}>
+                    {copilotModelOptions.map((item) => (
+                      <option key={item} value={item} />
+                    ))}
+                  </datalist>
+                </>
+              </Field>
+              <Field
+                label="Reasoning effort"
+                htmlFor={`${uid}-copilot-effort`}
+                required={copilotModel.trim().toLowerCase() !== 'auto'}
+                hint="Passed as --reasoning-effort. Copilot's auto model chooses its own effort; no effort flag is sent for auto."
+              >
+                <Select
+                  id={`${uid}-copilot-effort`}
+                  value={copilotEffort}
+                  onChange={(event) => setCopilotEffort(event.target.value)}
+                  disabled={copilotModel.trim().toLowerCase() === 'auto'}
+                >
+                  <option value="">
+                    {engineStatus?.default_reasoning_effort
+                      ? `Platform default (${engineStatus.default_reasoning_effort})`
+                      : 'Choose effort…'}
+                  </option>
+                  {(engineStatus?.reasoning_efforts ?? []).map((item) => (
+                    <option key={item} value={item}>
+                      {item}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+            </div>
+            <Field
+              label="Context tier"
+              htmlFor={`${uid}-copilot-context`}
+              hint="Optional --context tier for this agent. Leave at platform default unless the task needs a longer context."
+            >
+              <Select
+                id={`${uid}-copilot-context`}
+                value={copilotContextTier}
+                onChange={(event) => setCopilotContextTier(event.target.value)}
+              >
+                <option value="">
+                  {engineStatus?.default_context_tier
+                    ? `Platform default (${engineStatus.default_context_tier})`
+                    : 'Platform default'}
+                </option>
+                {(engineStatus?.context_tiers ?? ['default', 'long_context']).map((item) => (
+                  <option key={item} value={item}>
+                    {item}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+            <p className="field-note copilot-agent-note">
+              <Cpu size={13} aria-hidden="true" /> Copilot CLI executes its own tools in the current App scope; the native
+              execution harness and model-profile fallbacks are not used while this engine is selected.
+            </p>
+          </div>
+        ) : (
+          <>
         <Field label="Model profile" htmlFor={`${uid}-model`} hint="Leave empty to inherit the platform default. Profiles are defined by the backend.">
           <>
             <Input
@@ -479,7 +606,6 @@ export default function AgentForm({ initial = null, categories = [], submitLabel
             ariaLabel="Fallback model profiles"
           />
         </Field>
-
         <Field
           label="Execution harness"
           htmlFor={`${uid}-harness`}
@@ -494,6 +620,8 @@ export default function AgentForm({ initial = null, categories = [], submitLabel
             <option value="deep_agents">Deep Agents runtime</option>
           </Select>
         </Field>
+          </>
+        )}
 
         <div className="pick-grid">
           <div>

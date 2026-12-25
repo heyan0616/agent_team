@@ -10,6 +10,7 @@ from starlette.middleware.base import BaseHTTPMiddleware
 
 from app.core.auth import request_scope, reset_current_principal, set_current_principal
 from app.core.errors import AppError, error_body
+from app.core.tenancy import APP_HEADER, TENANT_HEADER, Scope, use_scope
 
 logger = logging.getLogger("nexus.auth")
 
@@ -23,6 +24,29 @@ class AuthMiddleware(BaseHTTPMiddleware):
     def __init__(self, app: Any, *, prefix: str) -> None:
         super().__init__(app)
         self.prefix = prefix.rstrip("/")
+
+    @staticmethod
+    def _app_scope(security: Any, principal: Any, request: Request) -> Scope | None:
+        """Resolve optional tenant/app headers; never trust them without checks."""
+        tenant_id = (request.headers.get(TENANT_HEADER) or "").strip()
+        app_id = (request.headers.get(APP_HEADER) or "").strip()
+        if not tenant_id and not app_id:
+            return None
+        if not tenant_id or not app_id:
+            raise AppError(
+                "scope_required",
+                f"Send both {TENANT_HEADER} and {APP_HEADER} headers to select an App, or neither for general scope.",
+                400,
+            )
+        allowed = {w.id for w in security.list_workspaces(actor=principal)}
+        if tenant_id not in allowed:
+            raise AppError("scope_forbidden", "You are not a member of this tenant", 403, {"tenant_id": tenant_id})
+        app = next((a for a in security.state.apps if a.id == app_id), None)
+        if app is None or app.tenant_id != tenant_id:
+            raise AppError("app_not_found", "This App does not exist in the selected tenant", 404, {"app_id": app_id})
+        if not app.enabled:
+            raise AppError("app_disabled", "This App is disabled", 403, {"app_id": app_id})
+        return Scope(tenant_id=tenant_id, app_id=app_id)
 
     async def dispatch(self, request: Request, call_next: Callable[[Request], Awaitable[Any]]) -> Any:
         path = request.url.path
@@ -84,7 +108,17 @@ class AuthMiddleware(BaseHTTPMiddleware):
         token = set_current_principal(principal)
         request.state.principal = principal
         try:
-            response = await call_next(request)
+            app_scope = self._app_scope(security, principal, request)
+        except AppError as exc:
+            reset_current_principal(token)
+            return self._deny(
+                security, exc, requested_path=rel, method=request.method,
+                raw_token=raw_token, required_scope=scope,
+            )
+        request.state.scope = app_scope
+        try:
+            with use_scope(app_scope):
+                response = await call_next(request)
         finally:
             reset_current_principal(token)
         return response

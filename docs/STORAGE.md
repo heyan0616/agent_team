@@ -1,10 +1,12 @@
-# Nexus — Storage Architecture
+# Crewvane — Storage Architecture
 
 Storage concerns are separated; the default remains the local filesystem.
 Every service goes through a repository or store object and never reads
 workspace files directly. Phase 2E adds an optional PostgreSQL store for
 definitions and Runs/events plus an optional durable job queue; the remaining
-responsibilities stay on disk.
+responsibilities stay on disk. Phase 3 adds a tenant/App scope: General keeps
+the legacy paths below, while each App's private data is rooted at
+`workspace/tenants/<tenant_id>/apps/<app_id>/` with the same layout.
 
 | Responsibility | Default | Adapter |
 |---|---|---|
@@ -49,6 +51,25 @@ workspace/
   webhooks/{state.json,secrets.json,deliveries.json}
   mcp/state.json
   preferences.json          # optional online-safe overrides
+
+  tenants/<tenant_id>/apps/<app_id>/   # Phase 3 App-private root
+    agents/<category>/<slug>.yaml
+    skills/<category>/<slug>/{skill.yaml,SKILL.md,scripts/,references/,assets/}
+    tools/<category>/<slug>.yaml
+    workflows/<category>/<slug>.yaml
+    hives/<category>/<slug>.yaml
+    templates/templates.json
+    schedules/<category>/<slug>.yaml
+    runs/<run_id>/{run.json,events.jsonl}
+    conversations/<conversation_id>/{conversation.json,messages.jsonl}
+    artifacts/<run_id>/<file>
+    checkpoints/langgraph.sqlite
+    memory/<namespace>.json
+    evaluations/{corpus.json,runs/eval_*.json}
+    webhooks/{state.json,secrets.json,deliveries.json}
+    mcp/state.json
+    traces/<run_id>.jsonl
+    preferences.json
 ```
 
 Files are written atomically: write a sibling temp file then `os.replace`.
@@ -71,6 +92,30 @@ Each bundle file carries an `encoding`: `utf-8` (default) or `base64`. Base64
 payloads are decoded to raw bytes when written and re-encoded when loaded;
 UTF-8 files stay verbatim. This lets binary `assets/` such as XLSX or images
 survive save/reload without passing through the text editor.
+
+## Tenant and App scope
+
+`Scope(tenant_id, app_id)` is carried by a `ContextVar` for the duration of a
+request and explicitly re-entered in background work. A request selects an App
+with `X-Tenant-Id` + `X-App-Id`; no headers means General. WebSocket uses the
+`tenant_id` and `app_id` query parameters. See [TENANCY.md](./TENANCY.md) and
+[API.md](./API.md) for validation and error semantics.
+
+- General is the shared template catalog. An App reads General definitions but
+  its writes/deletes always target its own root; mutating a General
+  definition from an App returns `409 shared_definition_read_only`.
+  `ScopedDefinitionStore` lists private + General definitions (private shadows
+  same slug), and stamps `tenant_id`/`app_id` on writes.
+- Runs, Run steps/events, conversations/messages, artifacts, memory,
+  evaluation corpus/reports, MCP/webhook state, schedules, checkpoints, trace
+  journals and preferences use the App root when a scope is active. The
+  queue database and security/RBAC registry remain shared control-plane data.
+- Run and queue-job records persist `tenant_id`/`app_id`; a `QueueWorker`
+  re-enters that scope before execution. Schedules are synchronised per
+  General/App scope and the scheduler re-enters the scope when firing.
+- Deleting a tenant or App removes only its control-plane registration; its
+  `workspace/tenants/…` data directory is left in place for explicit backup or
+  cleanup. There is no automatic migration of legacy General data into Apps.
 
 ## Path safety
 
@@ -131,10 +176,14 @@ Artifacts can be previewed with `GET /api/v1/artifacts/{id}` and fetched from
 
 Install the optional driver with `pip install -e ".[postgres]"` (psycopg is
 imported lazily), set `DATABASE_URL`, and apply migrations via
-`.venv/bin/nexus migrate-postgres --dsn ...`. Migrations are idempotent and
-applied in filename order; `001_initial_schema.sql` remains immutable and
+`.venv/bin/nexus migrate-postgres --dsn ...`. Migrations are recorded in
+`schema_migrations` and applied once in filename order (re-running the app
+skips recorded files); `001_initial_schema.sql` remains immutable and
 `002_phase2e_queue.sql` adds workspace, creator, idempotency and event-parent
-columns plus `queue_jobs`.
+columns plus `queue_jobs`. `003_tenants_apps.sql` adds `tenant_id`/`app_id` to
+definitions, versions, templates, schedules, conversations, messages, runs,
+events, artifacts and `queue_jobs`; slug and idempotency uniqueness become
+scope-scoped. Existing rows default to `general`.
 
 - `PostgresDefinitionStore` implements the definition service contract for
   agents/skills/tools/workflows/hives, templates and schedules. Definitions
@@ -143,10 +192,14 @@ columns plus `queue_jobs`.
   use their own tables. `PostgresRepository.import_definition_store` imports
   the local filesystem definitions/templates/schedules (dry-run plan is
   connection-free); it does not import Runs, conversations, artifacts or
-  checkpoints.
+  checkpoints. The store accepts the current `Scope` and filters/writes
+  `tenant_id`/`app_id`; legacy General definitions stay visible to Apps through
+  the scoped overlay, with App-private rows shadowing by slug.
 - `PostgresRunRepository` persists the full Run payload, steps, approvals,
   artifacts metadata and JSONB result in `runs`, and events in `run_events`
   (unique `(run_id, sequence)`, event ID, parent-span ID added by 002).
+  Runs/events/artifacts also carry `tenant_id`/`app_id`; listing and
+  idempotency keys are filtered per scope.
   `last_sequence`, `append_event`, `get_events`, `list`, `save`, `get`,
   `require` and artifact helpers match the filesystem contract used by
   `RunManager` and services.
@@ -160,7 +213,9 @@ columns plus `queue_jobs`.
   `runtime.queue.backend: postgres` (`queue_jobs`), or SQLite/Redis instead.
   Conversations, messages, artifacts, checkpoints, security/RBAC, webhooks and
   MCP state remain filesystem-backed in Phase 2E, so multi-worker deployments
-  need a shared workspace filesystem for them. See [SCALE_OUT.md](./SCALE_OUT.md).
+  need a shared workspace filesystem for them. With Phase 3 scope, each App's
+  copies live under its own `workspace/tenants/<tenant>/apps/<app>/` tree; the
+  same shared volume is required. See [SCALE_OUT.md](./SCALE_OUT.md).
 - Phase 2F memory and evaluation files are also filesystem-only and need the
   same shared workspace in multi-worker deployments. Memory is replaced by
   namespace/retention rules, not by Run state; evaluation reports are

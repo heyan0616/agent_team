@@ -1,23 +1,47 @@
 import { Suspense, useEffect, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
-import { ChevronRight, Menu, Moon, PanelLeftClose, PanelLeftOpen, Rocket, Search, Sun } from 'lucide-react';
+import {
+  ChevronRight,
+  Cpu,
+  Database,
+  HardDrive,
+  Menu,
+  Moon,
+  PanelLeftClose,
+  PanelLeftOpen,
+  RefreshCw,
+  Rocket,
+  Search,
+  Sun,
+  Terminal,
+} from 'lucide-react';
 import { Button, Kbd } from '../components/ui';
 import { cx } from '../lib/format';
 import { useLocalStorageState } from '../lib/hooks';
 import { useSystem, useTheme } from '../state/AppState';
 import CommandPalette from '../components/CommandPalette';
+import ScopeSwitcher from '../components/ScopeSwitcher';
 import RunLauncher from '../components/RunLauncher';
 import { NAV_GROUPS, findNavItem, isNavActive } from './nav';
 
-export function BrandMark({ size = 36 }: { size?: number }) {
-  return (
-    <svg className="brand-mark" width={size} height={size} viewBox="0 0 40 40" aria-hidden="true">
-      <rect x="2.5" y="2.5" width="35" height="35" rx="8" fill="var(--primary)" />
-      <rect x="3" y="3" width="34" height="34" rx="7.5" fill="none" stroke="var(--primary-ink)" strokeOpacity="0.22" strokeWidth="1" />
-      <path d="M12 27.5V12.5l16 15v-15" fill="none" stroke="var(--primary-ink)" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" />
-      <circle cx="28" cy="12.5" r="2.3" fill="var(--primary-ink)" />
-    </svg>
-  );
+function storageReadout(backend?: string): { value: string; meta: string; note: string } {
+  switch ((backend || '').toLowerCase()) {
+    case 'filesystem':
+    case 'local':
+    case 'localfile':
+      return { value: 'Local Files', meta: 'FILESYSTEM', note: 'Definitions live on the local filesystem.' };
+    case 'postgres':
+    case 'postgresql':
+    case 'db':
+      return { value: 'PostgreSQL', meta: 'DATABASE', note: 'Definitions live in the PostgreSQL database.' };
+    case 'memory':
+      return { value: 'Memory', meta: 'EPHEMERAL', note: 'Definitions live in process memory.' };
+    case '':
+    case undefined:
+      return { value: 'Discovering', meta: 'WAITING', note: 'Storage backend not reported yet.' };
+    default:
+      return { value: backend || 'Unknown', meta: 'STORAGE', note: 'Storage backend.' };
+  }
 }
 
 export default function AppShell() {
@@ -33,6 +57,20 @@ export default function AppShell() {
   const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || '');
   const online = system.connected;
   const app = system.status?.app;
+  const engine = system.status?.agent_engine;
+  const storage = storageReadout(system.status?.storage?.definitions_backend || system.status?.storage?.type);
+  const StorageIcon = storage.meta === 'DATABASE' ? Database : HardDrive;
+  const EngineIcon = engine?.kind === 'cli' ? Terminal : Cpu;
+  const engineValue = engine?.short_label || engine?.label || 'Discovering';
+  const engineMeta = !engine
+    ? 'WAITING'
+    : engine.available === false
+      ? 'NOT FOUND'
+      : engine.kind === 'cli'
+        ? `CLI${engine.version ? ` ${engine.version}` : ''}`
+        : 'IN-PROCESS';
+  const runtimeState = online ? 'LIVE' : system.loading ? 'SYNC' : 'OFFLINE';
+  const runtimeTitle = `Runtime status — storage: ${storage.value}; agent engine: ${engineValue}. Click to refresh.`;
 
   useEffect(() => {
     setMobileOpen(false);
@@ -60,10 +98,9 @@ export default function AppShell() {
 
       <aside className={cx('sidebar', collapsed && 'is-collapsed', mobileOpen && 'is-open')} aria-label="Primary navigation">
         <div className="sidebar-brand-row">
-          <Link to="/" className="brand" aria-label="Nexus — Mission Control">
-            <BrandMark />
+          <Link to="/" className="brand" aria-label="Crewvane — Mission Control">
             <span className="brand-text">
-              <span className="brand-name">Nexus</span>
+              <span className="brand-name">Crewvane</span>
               <span className="brand-tag">Virtual Team OS</span>
             </span>
           </Link>
@@ -104,14 +141,38 @@ export default function AppShell() {
         </nav>
 
         <div className="sidebar-foot">
-          <button type="button" className="conn-card" onClick={system.refresh} title="Re-check the backend connection">
-            <span className={cx('conn-dot', online ? 'is-online' : system.loading ? 'is-checking' : 'is-offline')} aria-hidden="true" />
-            <span className="conn-text">
-              <span className="conn-title">{online ? 'Backend connected' : system.loading ? 'Checking backend…' : 'Backend unreachable'}</span>
-              <span className="conn-sub">
-                {online
-                  ? `${app?.name || 'Nexus'}${app?.version ? ` · v${app.version}` : ''}`
-                  : 'Click to retry'}
+          <button type="button" className="runtime-panel" onClick={system.refresh} title={runtimeTitle} aria-label={runtimeTitle}>
+            <span className="runtime-panel-head">
+              <span className="runtime-panel-title">
+                <span className={cx('runtime-orb', online ? 'is-live' : system.loading ? 'is-syncing' : 'is-offline')} aria-hidden="true" />
+                <span className="runtime-panel-eyebrow">Runtime</span>
+              </span>
+              <span className="runtime-panel-head-right">
+                <span className="runtime-panel-version">
+                  {app?.name || 'Crewvane'}{app?.version ? ` v${app.version}` : ''}
+                </span>
+                <span className={cx('runtime-panel-state', online && 'is-live')}>{runtimeState}</span>
+                <RefreshCw size={11} className="runtime-panel-refresh" aria-hidden="true" />
+              </span>
+            </span>
+            <span className="runtime-panel-grid">
+              <span className="runtime-panel-cell">
+                <span className="runtime-panel-icon">
+                  <StorageIcon size={13} strokeWidth={1.8} aria-hidden="true" />
+                </span>
+                <span className="runtime-panel-copy">
+                  <span className="runtime-panel-value">{storage.value}</span>
+                  <span className="runtime-panel-meta">{storage.meta}</span>
+                </span>
+              </span>
+              <span className={cx('runtime-panel-cell', engine?.available === false && 'is-warning')}>
+                <span className="runtime-panel-icon">
+                  <EngineIcon size={13} strokeWidth={1.8} aria-hidden="true" />
+                </span>
+                <span className="runtime-panel-copy">
+                  <span className="runtime-panel-value">{engineValue}</span>
+                  <span className="runtime-panel-meta">{engineMeta}</span>
+                </span>
               </span>
             </span>
           </button>
@@ -131,7 +192,7 @@ export default function AppShell() {
               <Menu size={20} />
             </button>
             <div className="crumbs" aria-label="Breadcrumb">
-              <span className="crumbs-root">Nexus</span>
+              <span className="crumbs-root">Crewvane</span>
               <ChevronRight size={13} aria-hidden="true" />
               <span className="crumbs-current">{current?.label ?? 'Mission Control'}</span>
             </div>
@@ -144,6 +205,7 @@ export default function AppShell() {
           </button>
 
           <div className="topbar-actions">
+            <ScopeSwitcher />
             <Button variant="primary" size="sm" icon={Rocket} className="new-run-btn" onClick={() => setLauncherOpen(true)}>
               New run
             </Button>

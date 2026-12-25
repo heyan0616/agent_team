@@ -66,6 +66,9 @@ class HiveEngine:
             if not getattr(agent, "enabled", True):
                 add("error", f"Agent '{slug}' is disabled", slug)
                 return False
+            if self.platform.agent_engine == "copilot":
+                for message in self.platform.copilot_engine.validate_agent(agent):
+                    add("error", message, slug)
             return True
 
         coordinator = data.get("coordinator")
@@ -154,7 +157,7 @@ class HiveEngine:
 
         self._add_message(
             run, state,
-            sender="hive", sender_name=coordinator.get("name") if coordinator else "Nexus HIVE",
+            sender="hive", sender_name=coordinator.get("name") if coordinator else "Crewvane HIVE",
             sender_type="hive", recipient="team", recipient_name="Team",
             mtype="coordination",
             content=(
@@ -209,7 +212,7 @@ class HiveEngine:
                     if exc.code == "model_budget_exceeded":
                         state["limitations"].append("Coordinator analysis was skipped: model-call budget exhausted.")
                         self._add_message(
-                            run, state, sender="system", sender_name="Nexus", sender_type="system",
+                            run, state, sender="system", sender_name="Crewvane", sender_type="system",
                             recipient="team", recipient_name="Team", mtype="system",
                             content="Coordinator analysis was skipped because the model-call budget was exhausted. The team proceeds with the configured member briefs.",
                         )
@@ -272,7 +275,7 @@ class HiveEngine:
                     task["updated_at"] = self._now()
                 state["rounds_completed"] = max(int(state.get("rounds_completed") or 0), current_round)
                 self._add_message(
-                    run, state, sender="system", sender_name="Nexus", sender_type="system",
+                    run, state, sender="system", sender_name="Crewvane", sender_type="system",
                     recipient="team", recipient_name="Team", mtype="system",
                     content=f"Review round {current_round} was skipped ({reason or 'no reviewer available'}). The final synthesis will carry the limitation explicitly.",
                 )
@@ -360,7 +363,7 @@ class HiveEngine:
         )
         self._register_artifact(state, art, task_id=None, producer=aggregator_slug or "hive")
         final_sender = aggregator_slug or "hive"
-        final_name = (aggregator_agent or {}).get("name") or (coordinator or {}).get("name") or "Nexus HIVE"
+        final_name = (aggregator_agent or {}).get("name") or (coordinator or {}).get("name") or "Crewvane HIVE"
         self._add_message(
             run, state, sender=final_sender, sender_name=final_name, sender_type="agent" if aggregator_slug else "hive",
             recipient="user", recipient_name="You", mtype="final", content=snippet(final_text, 1600), artifact_id=art.id,
@@ -605,7 +608,7 @@ class HiveEngine:
         coordinator_slug = snapshot.get("coordinator")
         coordinator = agents.get(coordinator_slug) if coordinator_slug else None
         sender_slug = coordinator_slug or "hive"
-        sender_name = (coordinator or {}).get("name") or "Nexus HIVE"
+        sender_name = (coordinator or {}).get("name") or "Crewvane HIVE"
         sender_type = "agent" if coordinator else "hive"
         used_titles: set[str] = set()
         for idx, member in enumerate(snapshot.get("members") or []):
@@ -722,7 +725,7 @@ class HiveEngine:
             self._refresh_assignments(state)
             self._touch(run, state)
             self._add_message(
-                run, state, sender="system", sender_name="Nexus", sender_type="system",
+                run, state, sender="system", sender_name="Crewvane", sender_type="system",
                 recipient=task["assignee"], recipient_name=task["assignee_name"], mtype="blocked",
                 task_id=task_id, round_index=task.get("round", 1),
                 content=f"Task was not started because the {reason}. Try again with a larger budget.",
@@ -810,7 +813,7 @@ class HiveEngine:
             self._refresh_assignments(state)
             self._touch(run, state)
             self._add_message(
-                run, state, sender="system", sender_name="Nexus", sender_type="system",
+                run, state, sender="system", sender_name="Crewvane", sender_type="system",
                 recipient=task["assignee"], recipient_name=task["assignee_name"], mtype="blocked",
                 task_id=task_id, round_index=round_index,
                 content=(

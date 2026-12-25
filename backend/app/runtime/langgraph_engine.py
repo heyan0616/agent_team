@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Annotated, Any, TypedDict
 
 from app.core.errors import AppError
+from app.core.tenancy import app_root, current_scope
 from app.domain.models import StepStatus
 from app.runtime.workflow_engine import (
     TERMINAL_NODE_STATES,
@@ -57,8 +58,10 @@ class LangGraphWorkflowEngine(WorkflowEngine):
 
     def __init__(self, platform: Any):
         super().__init__(platform)
-        self._saver: Any = None
-        self._saver_cm: Any = None
+        # One saver per scope/path.  Runs remain isolated by their run id as
+        # the graph thread id, while each App gets its own checkpoint file.
+        self._savers: dict[str, Any] = {}
+        self._saver_cms: dict[str, Any] = {}
         self._saver_lock = asyncio.Lock()
         self._progress_seen: dict[str, int] = {}
 
@@ -72,44 +75,67 @@ class LangGraphWorkflowEngine(WorkflowEngine):
     def supports_resume(self) -> bool:
         return self.persistence_backend not in ("", "memory", "inmemory", "in_memory")
 
+    def _checkpoint_path(self) -> Path:
+        raw = str(self.config.get("storage.checkpoints.path", "./checkpoints/langgraph.sqlite"))
+        path = Path(raw).expanduser()
+        scope = current_scope()
+        if scope is not None:
+            base = app_root(self.platform.workspace, scope)
+            # An absolute configured filename is reduced to its basename inside
+            # the App so a global absolute path cannot silently share state.
+            path = (base / "checkpoints" / path.name) if path.is_absolute() else (base / raw)
+        elif not path.is_absolute():
+            path = self.platform.workspace / raw
+        return path
+
     async def _checkpointer(self) -> Any:
-        if self._saver is not None:
-            return self._saver
-        async with self._saver_lock:
-            if self._saver is not None:
-                return self._saver
-            if self.persistence_backend in ("", "memory", "inmemory", "in_memory"):
+        backend = self.persistence_backend
+        if backend in ("", "memory", "inmemory", "in_memory"):
+            key = "memory"
+            existing = self._savers.get(key)
+            if existing is not None:
+                return existing
+            async with self._saver_lock:
+                existing = self._savers.get(key)
+                if existing is not None:
+                    return existing
                 from langgraph.checkpoint.memory import InMemorySaver
 
-                self._saver = InMemorySaver()
-                return self._saver
-            if "sqlite" not in self.persistence_backend:
-                raise AppError(
-                    "checkpoint_backend_unsupported",
-                    f"Unsupported LangGraph checkpoint backend: {self.persistence_backend}",
-                    500,
-                )
+                saver = InMemorySaver()
+                self._savers[key] = saver
+                return saver
+        if "sqlite" not in backend:
+            raise AppError(
+                "checkpoint_backend_unsupported",
+                f"Unsupported LangGraph checkpoint backend: {backend}",
+                500,
+            )
+        path = self._checkpoint_path()
+        key = str(path)
+        existing = self._savers.get(key)
+        if existing is not None:
+            return existing
+        async with self._saver_lock:
+            existing = self._savers.get(key)
+            if existing is not None:
+                return existing
             from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 
-            raw = str(self.config.get("storage.checkpoints.path", "./checkpoints/langgraph.sqlite"))
-            path = Path(raw).expanduser()
-            if not path.is_absolute():
-                path = self.platform.workspace / raw
             path.parent.mkdir(parents=True, exist_ok=True)
             ctx = AsyncSqliteSaver.from_conn_string(str(path))
             saver = await ctx.__aenter__()
-            self._saver_cm = ctx
-            self._saver = saver
+            self._saver_cms[key] = ctx
+            self._savers[key] = saver
             logger.info("LangGraph checkpoint store opened at %s", path)
-            return self._saver
+            return saver
 
     async def shutdown(self) -> None:
         """Close the checkpoint connection (called from Platform.shutdown)."""
         async with self._saver_lock:
-            ctx = self._saver_cm
-            self._saver_cm = None
-            self._saver = None
-        if ctx is not None:
+            contexts = list(self._saver_cms.values())
+            self._saver_cms.clear()
+            self._savers.clear()
+        for ctx in contexts:
             try:
                 await ctx.__aexit__(None, None, None)
             except Exception:  # pragma: no cover - defensive shutdown

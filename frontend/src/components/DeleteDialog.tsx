@@ -89,7 +89,7 @@ export default function DeleteDialog({ open, endpoint, name, entityLabel = 'item
     >
       {conflict ? (
         <>
-          <Callout tone="danger" title="Nexus blocked this delete to protect dependent work" icon={TriangleAlert}>
+          <Callout tone="danger" title="Crewvane blocked this delete to protect dependent work" icon={TriangleAlert}>
             {error}
           </Callout>
           {details ? <JsonBlock label="What depends on this item" value={details} defaultOpen /> : null}
@@ -103,7 +103,7 @@ export default function DeleteDialog({ open, endpoint, name, entityLabel = 'item
             You are about to permanently delete <strong>{name}</strong>. This cannot be undone.
           </p>
           <Callout tone="warning" icon={TriangleAlert}>
-            If other definitions depend on this {entityLabel}, Nexus will block the delete and show you what still uses it.
+            If other definitions depend on this {entityLabel}, Crewvane will block the delete and show you what still uses it.
           </Callout>
           {error ? (
             <>

@@ -37,7 +37,13 @@ import type {
   ValidationResult,
   Workflow,
   WorkflowInput,
+  Workspace,
+  WorkspaceCreate,
+  App,
+  AppCreate,
+  AppUpdate,
 } from './types';
+import { scopeHeaders, scopeQuery, getActiveScope } from './scope';
 
 /** Base path served by the Vite dev proxy and the FastAPI app. */
 export const API_BASE = (import.meta.env.VITE_API_BASE as string | undefined) || '/api/v1';
@@ -94,7 +100,7 @@ async function toApiError(err: unknown): Promise<ApiError> {
   const e = err as { name?: string; message?: string };
   if (e && e.name === 'AbortError') throw err;
   return new ApiError(
-    'Cannot reach the Nexus backend. Make sure it is running, then try again.',
+    'Cannot reach the Crewvane backend. Make sure it is running, then try again.',
     0,
     'NETWORK_ERROR',
     e?.message ?? null,
@@ -119,6 +125,7 @@ async function request<T>(path: string, opts: RequestOptions = {}): Promise<T> {
       headers: {
         Accept: 'application/json',
         ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+        ...scopeHeaders(),
         ...headers,
       },
       body: body !== undefined ? JSON.stringify(body) : undefined,
@@ -146,6 +153,9 @@ export const api = {
   },
   put<T>(path: string, body: unknown = {}, signal?: AbortSignal): Promise<T> {
     return request<T>(path, { method: 'PUT', body, signal });
+  },
+  patch<T>(path: string, body: unknown = {}, signal?: AbortSignal): Promise<T> {
+    return request<T>(path, { method: 'PATCH', body, signal });
   },
   delete<T = unknown>(path: string, signal?: AbortSignal): Promise<T> {
     return request<T>(path, { method: 'DELETE', signal });
@@ -175,7 +185,7 @@ export function artifactContentUrl(id: string): string {
 export async function downloadArtifact(artifact: Pick<Artifact, 'id' | 'name'>): Promise<void> {
   let response: Response;
   try {
-    response = await fetch(artifactContentUrl(artifact.id));
+    response = await fetch(artifactContentUrl(artifact.id), { headers: scopeHeaders() });
   } catch (err) {
     throw await toApiError(err);
   }
@@ -193,7 +203,7 @@ export async function downloadArtifact(artifact: Pick<Artifact, 'id' | 'name'>):
 }
 
 export async function fetchArtifactText(id: string): Promise<string> {
-  const response = await fetch(artifactContentUrl(id));
+  const response = await fetch(artifactContentUrl(id), { headers: scopeHeaders() });
   if (!response.ok) throw await parseError(response);
   return response.text();
 }
@@ -202,7 +212,12 @@ export async function fetchArtifactText(id: string): Promise<string> {
 
 export function runSocketUrl(runId: string, lastSequence = 0): string {
   const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-  return `${protocol}//${window.location.host}${API_BASE}/ws/runs/${encodeURIComponent(runId)}?last_sequence=${lastSequence}`;
+  const params = new URLSearchParams({ last_sequence: String(lastSequence), ...scopeQuery() });
+  return `${protocol}//${window.location.host}${API_BASE}/ws/runs/${encodeURIComponent(runId)}?${params.toString()}`;
+}
+
+export function activeScopeOrGeneral(): ReturnType<typeof getActiveScope> {
+  return getActiveScope();
 }
 
 /* -------------------------------------------------------------- collections */
@@ -316,4 +331,20 @@ export const definitions = {
   systemConfig: () => api.get<SystemConfigResponse>('/system/config'),
   updateSystemConfig: (body: SystemConfigUpdate) => api.put<SystemConfigResponse>('/system/config', body),
   systemStatus: (signal?: AbortSignal) => api.get<SystemStatus>('/system/status', signal),
+};
+
+
+/* ------------------------------------------------------------- tenancy */
+
+export const tenancy = {
+  /** Tenants are stored as Workspaces by the security service. */
+  tenants: (signal?: AbortSignal) => api.get<Workspace[]>('/security/workspaces', signal),
+  createTenant: (body: WorkspaceCreate) => api.post<Workspace>('/security/workspaces', body),
+  updateTenant: (id: string, body: Partial<WorkspaceCreate>) => api.patch<Workspace>(`/security/workspaces/${encodeURIComponent(id)}`, body),
+  deleteTenant: (id: string) => api.delete<Workspace>(`/security/workspaces/${encodeURIComponent(id)}`),
+  apps: (tenantId?: string, signal?: AbortSignal) =>
+    api.get<App[]>('/security/apps', signal, tenantId ? { tenant_id: tenantId } : undefined),
+  createApp: (body: AppCreate) => api.post<App>('/security/apps', body),
+  updateApp: (id: string, body: AppUpdate) => api.patch<App>(`/security/apps/${encodeURIComponent(id)}`, body),
+  deleteApp: (id: string) => api.delete<App>(`/security/apps/${encodeURIComponent(id)}`),
 };

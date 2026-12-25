@@ -110,13 +110,23 @@ class Avatar(Base):
     icon: str = "bot"
 
 
-class AgentInput(Base):
+class ScopedRecord(Base):
+    """Tenant/App ownership. "general" means a shared template owned by every App."""
+    tenant_id: str = "general"
+    app_id: str = "general"
+
+
+class AgentInput(ScopedRecord):
     slug: str = ""
     name: str
     role: str = ""
     description: str = ""
     category: str = "general"
     harness: Literal["native", "deep_agents"] = "native"
+    # GitHub Copilot CLI engine options (used when runtime.agent_engine=copilot).
+    copilot_model: str = ""
+    copilot_reasoning_effort: str = ""
+    copilot_context_tier: str = ""
     persona: Persona = Field(default_factory=Persona)
     system_prompt: str = ""
     model_profile: str = "default_reasoning"
@@ -168,7 +178,7 @@ class SkillExecution(Base):
     timeout_seconds: int = Field(default=8, ge=1, le=30)
 
 
-class SkillInput(Base):
+class SkillInput(ScopedRecord):
     slug: str = ""
     name: str
     description: str = ""
@@ -197,7 +207,7 @@ class Skill(SkillInput):
 # ── tool ─────────────────────────────────────────────────────────────────
 
 
-class ToolInput(Base):
+class ToolInput(ScopedRecord):
     slug: str = ""
     name: str
     description: str = ""
@@ -274,7 +284,7 @@ class WorkflowEdge(Base):
     label: str | None = None
 
 
-class WorkflowInput(Base):
+class WorkflowInput(ScopedRecord):
     slug: str = ""
     name: str
     description: str = ""
@@ -334,7 +344,7 @@ class HiveOutput(Base):
     )
 
 
-class HiveInput(Base):
+class HiveInput(ScopedRecord):
     slug: str = ""
     name: str
     description: str = ""
@@ -364,7 +374,7 @@ class Hive(HiveInput):
 class Actor(Base):
     type: Literal["system", "agent", "user", "tool", "hive"] = "system"
     id: str = ""
-    name: str = "Nexus"
+    name: str = "Crewvane"
 
 
 class RetryInfo(Base):
@@ -446,7 +456,7 @@ def _elapsed_seconds(start: datetime | None, end: datetime | None) -> float:
         return 0.0
 
 
-class RunSummary(Base):
+class RunSummary(ScopedRecord):
     id: str
     title: str
     orchestration_type: OrchestrationType
@@ -476,7 +486,7 @@ class RunSummary(Base):
     created_by: str = ""
 
 
-class Run(Base):
+class Run(ScopedRecord):
     id: str = Field(default_factory=lambda: new_id("run"))
     title: str = ""
     orchestration_type: OrchestrationType = OrchestrationType.AGENT
@@ -540,6 +550,8 @@ class Run(Base):
             cost_usd=self.cost_usd,
             workspace_id=self.workspace_id,
             created_by=self.created_by,
+            tenant_id=self.tenant_id,
+            app_id=self.app_id,
         )
 
 
@@ -571,7 +583,7 @@ class ApprovalDecision(Base):
 # ── conversations / blueprint / template ─────────────────────────────────
 
 
-class ConversationCreate(Base):
+class ConversationCreate(ScopedRecord):
     title: str = "New conversation"
     conversation_type: Literal["consultant", "agent", "team", "run"] = "consultant"
     target_type: Literal["agent", "hive", "workflow", "run"] | None = None
@@ -579,7 +591,7 @@ class ConversationCreate(Base):
     metadata: dict[str, Any] = Field(default_factory=dict)
 
 
-class Conversation(Base):
+class Conversation(ScopedRecord):
     id: str = Field(default_factory=lambda: new_id("cnv"))
     title: str = "New conversation"
     conversation_type: str = "consultant"
@@ -649,7 +661,7 @@ class MessageCreate(Base):
     content: str
 
 
-class TemplatePack(Base):
+class TemplatePack(ScopedRecord):
     id: str = Field(default_factory=lambda: new_id("tpl"))
     name: str
     description: str = ""
@@ -665,7 +677,7 @@ class TemplatePack(Base):
 # ── schedule ─────────────────────────────────────────────────────────────
 
 
-class ScheduleCreate(Base):
+class ScheduleCreate(ScopedRecord):
     name: str
     description: str = ""
     target_type: Literal["workflow", "hive", "agent"]
@@ -716,6 +728,47 @@ class WorkspaceCreate(Base):
     name: str
     slug: str = ""
     description: str = ""
+
+
+class WorkspaceUpdate(Base):
+    name: str | None = None
+    slug: str | None = None
+    description: str | None = None
+
+
+class App(ScopedRecord):
+    """A product workspace inside a tenant (Workspace). Every app has private
+    definitions, runs, conversations, artifacts and preferences."""
+    id: str = Field(default_factory=lambda: new_id("app"))
+    tenant_id: str = "ws_default"
+    app_id: str = ""
+    name: str
+    slug: str = ""
+    description: str = ""
+    icon: str = ""
+    enabled: bool = True
+    created_at: datetime = Field(default_factory=utcnow)
+    updated_at: datetime = Field(default_factory=utcnow)
+
+    def model_post_init(self, __context: Any) -> None:
+        if not self.app_id:
+            object.__setattr__(self, "app_id", self.id)
+
+
+class AppCreate(Base):
+    tenant_id: str = "ws_default"
+    name: str
+    slug: str = ""
+    description: str = ""
+    icon: str = ""
+
+
+class AppUpdate(Base):
+    name: str | None = None
+    slug: str | None = None
+    description: str | None = None
+    icon: str | None = None
+    enabled: bool | None = None
 
 
 class User(Base):

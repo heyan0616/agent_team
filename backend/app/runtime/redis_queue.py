@@ -15,7 +15,7 @@ from typing import Any
 
 from app.core.errors import AppError
 from app.core.utils import new_id
-from app.runtime.job_queue import STATUSES, JobQueue, QueueJob
+from app.runtime.job_queue import STATUSES, JobQueue, QueueJob, resolve_queue_scope
 
 UTC = timezone.utc
 
@@ -252,6 +252,8 @@ def _job_from_raw(raw: Any) -> QueueJob | None:
         "error", "created_at", "updated_at", "finished_at",
     ):
         data.setdefault(field, None)
+    data.setdefault("tenant_id", "general")
+    data.setdefault("app_id", "general")
     return QueueJob(**data)
 
 
@@ -283,7 +285,9 @@ class RedisJobQueue(JobQueue):
         self, kind: str, run_id: str = "", *, payload: dict[str, Any] | None = None,
         idempotency_key: str | None = None, max_attempts: int | None = None,
         available_at: datetime | None = None,
+        tenant_id: str | None = None, app_id: str | None = None,
     ) -> tuple[QueueJob, bool]:
+        tenant_id, app_id = resolve_queue_scope(tenant_id, app_id)
         if available_at is not None:
             if available_at.tzinfo is None:
                 available_at = available_at.replace(tzinfo=UTC)
@@ -309,15 +313,22 @@ class RedisJobQueue(JobQueue):
             created_at=now.isoformat(),
             updated_at=now.isoformat(),
             finished_at=None,
+            tenant_id=tenant_id,
+            app_id=app_id,
         )
         raw = json.dumps(job.as_dict(), ensure_ascii=False)
+        # The Redis idempotency hash stores one entry per client key.  Include
+        # the scope so the same key in two Apps cannot suppress the second job.
+        scoped_idempotency_key = (
+            f"{tenant_id}:{app_id}:{idempotency_key}" if idempotency_key else ""
+        )
         result = await self._eval(
             _ENQUEUE,
             self.prefix,
             job.id,
             available_ms,
             now_ms,
-            idempotency_key or "",
+            scoped_idempotency_key,
             run_id,
             raw,
         )

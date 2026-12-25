@@ -91,7 +91,7 @@ def create_app(
                     set_platform(None)
 
     app = FastAPI(
-        title="Nexus — Virtual Team OS",
+        title="Crewvane — Virtual Team OS",
         description="Local-first AI virtual team platform. Plan a team, run it, inspect every step.",
         version="0.1.0",
         lifespan=lifespan,
@@ -120,7 +120,7 @@ def create_app(
 
     @app.get("/api", include_in_schema=False)
     def api_info() -> dict[str, str]:
-        return {"name": "Nexus API", "docs": "/docs", "api_prefix": prefix}
+        return {"name": "Crewvane API", "docs": "/docs", "api_prefix": prefix}
 
     # Optional single-origin serving of the production frontend build. During
     # development Vite serves the UI on :5173 and proxies /api + /ws here.
@@ -144,7 +144,7 @@ def create_app(
                 pass
             return FileResponse(index)
         return {
-            "name": "Nexus — Virtual Team OS",
+            "name": "Crewvane — Virtual Team OS",
             "api": prefix,
             "docs": "/docs",
             "message": "Frontend build not found. Run `npm run dev` in frontend/ for the development UI.",

@@ -144,12 +144,13 @@ export function Avatar({ name, color, size = 'md', className }: { name?: string 
 /* ------------------------------------------------------------------- layout */
 
 export function PageHeader({ eyebrow, title, description, actions }: { eyebrow?: string; title: React.ReactNode; description?: React.ReactNode; actions?: React.ReactNode }) {
+  const descriptionText = typeof description === 'string' ? description : undefined;
   return (
     <header className="page-head">
       <div className="page-head-text">
         {eyebrow ? <div className="eyebrow">{eyebrow}</div> : null}
         <h1 className="page-title">{title}</h1>
-        {description ? <p className="page-desc">{description}</p> : null}
+        {description ? <p className="page-desc" title={descriptionText}>{description}</p> : null}
       </div>
       {actions ? <div className="page-actions">{actions}</div> : null}
     </header>

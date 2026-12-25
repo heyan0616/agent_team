@@ -11,7 +11,7 @@ import './styles/index.css';
 import App from './App';
 
 const container = document.getElementById('root');
-if (!container) throw new Error('Nexus could not find the #root element.');
+if (!container) throw new Error('Crewvane could not find the #root element.');
 
 ReactDOM.createRoot(container).render(
   <React.StrictMode>

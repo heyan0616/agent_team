@@ -709,6 +709,8 @@ class FilesystemConversationRepository:
             title=payload.title, conversation_type=payload.conversation_type,
             target_type=payload.target_type, target_id=payload.target_id,
             target_name=target_name, metadata=payload.metadata,
+            tenant_id=getattr(payload, "tenant_id", "general") or "general",
+            app_id=getattr(payload, "app_id", "general") or "general",
         )
         self.conversations[conv.id] = conv
         self.messages[conv.id] = []

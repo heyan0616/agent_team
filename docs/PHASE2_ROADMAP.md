@@ -1,4 +1,4 @@
-# Nexus Phase 2 Roadmap
+# Crewvane Phase 2 Roadmap
 
 Status values: `[ ]` pending · `[~]` in progress · `[x]` done with evidence.
 Order is deliberate: each phase hardens a lower layer before the next one uses it.
@@ -28,7 +28,7 @@ required.
 - [x] Agent definition gains an explicit `harness: native | deep_agents`
   (default `native`, backward compatible).
 - [x] Real `deepagents.create_deep_agent` execution path with tool bridge
-  (existing allowlisted Nexus tools), skill/context injection, output schema
+  (existing allowlisted Crewvane tools), skill/context injection, output schema
   and platform budget/step/event accounting.
 - [x] Demo/Studio profile works offline through a LangChain chat-model adapter;
   OpenAI-compatible profiles work through a real chat model. Missing optional
@@ -55,7 +55,7 @@ required.
   separation; object ownership and audit trail.
 - [x] HMAC-verified webhook triggers and signed outbound webhooks.
 - [x] MCP tool client (stdio + Streamable HTTP) bridging discovered tools into
-  ToolRuntime policy/approval/audit; read-only MCP server exposing Nexus tools
+  ToolRuntime policy/approval/audit; read-only MCP server exposing Crewvane tools
   and safe run/query operations.
 - [x] GitHub/Jira-style connector recipes built on the same HTTP tool +
   secret-reference mechanism.

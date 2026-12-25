@@ -272,7 +272,7 @@ function MessageBody({ content }: { content: string }) {
 
 function MessageCard({ message, taskTitles }: { message: HiveMessage; taskTitles: Map<string, string> }) {
   const [copied, setCopied] = useState(false);
-  const senderName = message.sender_name || message.sender || 'Nexus';
+  const senderName = message.sender_name || message.sender || 'Crewvane';
   const senderType = message.sender_type || 'agent';
   const recipient = message.recipient_name || message.recipient || 'team';
   const type = message.type || 'message';

@@ -190,7 +190,7 @@ export default function BlueprintCard({
                 <Pencil size={13} aria-hidden="true" /> Editing blueprint
               </span>
               <h3 className="bp-title">Shape the team before you make it real</h3>
-              <p className="bp-small">Edits stay local until you apply. Nothing is created in Nexus until then.</p>
+              <p className="bp-small">Edits stay local until you apply. Nothing is created in Crewvane until then.</p>
             </div>
             <div className="bp-edit-actions">
               <Button variant="ghost" icon={X} onClick={cancelEditing} disabled={busy}>
@@ -275,7 +275,7 @@ export default function BlueprintCard({
               </Button>
             </div>
             {agents.length === 0 ? (
-              <p className="bp-empty">No agents yet. Add at least one — Nexus needs a teammate to apply the blueprint.</p>
+              <p className="bp-empty">No agents yet. Add at least one — Crewvane needs a teammate to apply the blueprint.</p>
             ) : (
               <div className="bp-edit-agents">
                 {agents.map((agent, index) => (
@@ -421,7 +421,7 @@ export default function BlueprintCard({
               </h4>
               {agents.length === 0 ? (
                 <p className="bp-empty">
-                  No individual agents were specified. Use “Edit blueprint” to add at least one teammate — Nexus needs an
+                  No individual agents were specified. Use “Edit blueprint” to add at least one teammate — Crewvane needs an
                   agent in order to apply the blueprint.
                 </p>
               ) : (
@@ -585,7 +585,7 @@ export default function BlueprintCard({
                 {canApply ? (
                   <>
                     <CircleDot size={14} aria-hidden="true" />
-                    Apply creates a real definition in Nexus. You can refine it in the editor before running.
+                    Apply creates a real definition in Crewvane. You can refine it in the editor before running.
                   </>
                 ) : (
                   <>

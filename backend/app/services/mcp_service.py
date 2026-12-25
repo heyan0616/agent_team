@@ -20,6 +20,7 @@ from pydantic import BaseModel, Field
 
 from app.core.auth import current_principal
 from app.core.errors import AppError, not_found, validation_error
+from app.core.tenancy import app_root, current_scope, scope_or_general
 from app.core.utils import slugify
 from app.domain.models import (
     McpImportOptions,
@@ -68,18 +69,40 @@ def _tool_summary(tool: Any) -> dict[str, Any]:
 class McpService:
     def __init__(self, platform: Any) -> None:
         self.platform = platform
-        self.root = Path(platform.workspace) / "mcp"
-        self.root.mkdir(parents=True, exist_ok=True)
-        try:
-            os.chmod(self.root, 0o700)
-        except OSError:  # pragma: no cover - platform dependent
-            pass
-        self.state_path = self.root / "state.json"
-        self.state = self._load_state()
-        if not self.state_path.exists():
-            self._save_state()
+        self._states: dict[str, McpState] = {}
+        # General-scope state is still created eagerly for legacy deployments.
+        _ = self.state
 
     # ── persistence and scope ───────────────────────────────────────────
+
+    @property
+    def root(self) -> Path:
+        scope = current_scope()
+        if scope is None:
+            return Path(self.platform.workspace) / "mcp"
+        return app_root(self.platform.workspace, scope) / "mcp"
+
+    @property
+    def state_path(self) -> Path:
+        return self.root / "state.json"
+
+    @property
+    def state(self) -> McpState:
+        path = self.state_path
+        key = str(path)
+        if key not in self._states:
+            self.root.mkdir(parents=True, exist_ok=True)
+            try:
+                os.chmod(self.root, 0o700)
+            except OSError:  # pragma: no cover - platform dependent
+                pass
+            self._states[key] = self._load_state()
+            if not path.exists():
+                self._save_state()
+        return self._states[key]
+
+    def _save_state(self) -> None:
+        _atomic_private_write(self.state_path, self.state.model_dump_json(indent=2))
 
     def _load_state(self) -> McpState:
         if not self.state_path.exists():
@@ -89,9 +112,6 @@ class McpService:
         except Exception as exc:  # noqa: BLE001
             logger.error("Unreadable MCP state %s: %s", self.state_path, exc)
             raise RuntimeError(f"MCP state is unreadable: {self.state_path}") from exc
-
-    def _save_state(self) -> None:
-        _atomic_private_write(self.state_path, self.state.model_dump_json(indent=2))
 
     def _visible(self, server: McpServer) -> bool:
         principal = current_principal()
@@ -204,7 +224,7 @@ class McpService:
                 command=server.command,
                 args=list(server.args),
                 env=self._stdio_env(server),
-                cwd=str(self.platform.workspace),
+                cwd=str(app_root(self.platform.workspace, scope_or_general())),
             )
             async with stdio_client(params) as (read, write):
                 async with ClientSession(read, write) as session:

@@ -107,7 +107,14 @@ class ConfigManager:
         self.preferences_path = self.workspace_dir / "preferences.json"
         self._data: dict[str, Any] = {}
         self._sources: dict[str, str] = {}
-        self.reload(overrides)
+        # A root manager is shared by every App. When an App request is active
+        # the same object transparently delegates to a child manager whose
+        # prefs live under workspace/tenants/<tenant>/apps/<app>/preferences.json.
+        self._root: "ConfigManager" = self
+        self._scope_key: tuple[str, str] | None = None
+        self._scoped: dict[tuple[str, str], "ConfigManager"] = {}
+        self._overrides: dict[str, Any] = copy.deepcopy(overrides or {})
+        self.reload()
 
     def _read_yaml(self, path: Path, section: str | None = None) -> dict[str, Any]:
         with path.open("r", encoding="utf-8") as fh:
@@ -129,7 +136,67 @@ class ConfigManager:
             return inner
         return expanded
 
+    def _active(self) -> "ConfigManager":
+        """Return the config manager for the active App scope (or self)."""
+        try:
+            from app.core.tenancy import current_scope
+            scope = current_scope()
+        except Exception:  # pragma: no cover - defensive import
+            scope = None
+        if scope is None or scope.is_general:
+            return self
+        key = (scope.tenant_id, scope.app_id)
+        if self._scope_key == key:
+            return self
+        root = self._root
+        child = root._scoped.get(key)
+        if child is None:
+            from app.core.tenancy import app_root, use_scope
+            # Construct the child without letting its own __init__ look up
+            # the active scope again (which would recurse forever).
+            with use_scope(None):
+                child = ConfigManager(root.workspace_dir, root.config_dir, env=root.env, overrides=root._overrides)
+            child._root = root
+            child._scope_key = key
+            child.preferences_path = app_root(root.workspace_dir, scope) / "preferences.json"
+            child.reload()
+            root._scoped[key] = child
+        return child
+
     def reload(self, overrides: dict[str, Any] | None = None) -> None:
+        active = self._active()
+        if active is not self:
+            return active.reload(overrides)
+        if overrides is not None:
+            self._overrides = copy.deepcopy(overrides)
+        else:
+            overrides = self._overrides
+        if self._scope_key is not None:
+            # App config = global effective config + this App's own preferences.
+            root = self._root
+            self._data = copy.deepcopy(root._data)
+            self._sources = dict(root._sources)
+            if self.preferences_path.exists():
+                try:
+                    prefs = json.loads(self.preferences_path.read_text(encoding="utf-8"))
+                except (OSError, ValueError):
+                    logger.warning("Ignoring unreadable preferences file %s", self.preferences_path)
+                    prefs = {}
+                if isinstance(prefs, dict):
+                    for section, patch in prefs.items():
+                        if isinstance(patch, dict):
+                            self._data[section] = deep_merge(self._data.get(section, {}), patch)
+                            for key in leaf_paths(patch, section):
+                                self._sources[key] = "app/preferences.json"
+            # A process-level override (used by tests, images and command-line
+            # deployments) must win over both global and per-App preferences.
+            for section, patch in root._overrides.items():
+                if isinstance(patch, dict):
+                    self._data[section] = deep_merge(self._data.get(section, {}), patch)
+                    for key in leaf_paths(patch, section):
+                        self._sources[key] = "process override"
+            return
+        self._scoped.clear()
         data: dict[str, Any] = {}
         sources: dict[str, str] = {}
         for section in self.SECTIONS:
@@ -195,6 +262,7 @@ class ConfigManager:
             "AVT_QUEUE_MAX_CONCURRENT_JOBS": ("runtime.queue.max_concurrent_jobs", int),
             "AVT_REDIS_URL": ("runtime.queue.redis_url", str),
             "AVT_AUTH_ENABLED": ("security.auth_enabled", _env_bool),
+            "AVT_AGENT_ENGINE": ("runtime.agent_engine", str),
         }
         for variable, (path, caster) in deployment_env.items():
             raw_value = self.env.get(variable)
@@ -222,6 +290,9 @@ class ConfigManager:
         self._sources = sources
 
     def get(self, path: str, default: Any = None) -> Any:
+        active = self._active()
+        if active is not self:
+            return active.get(path, default)
         cur: Any = self._data
         for part in path.split("."):
             if not isinstance(cur, dict) or part not in cur:
@@ -230,16 +301,25 @@ class ConfigManager:
         return cur
 
     def section(self, name: str) -> dict[str, Any]:
+        active = self._active()
+        if active is not self:
+            return active.section(name)
         value = self._data.get(name, {})
         return copy.deepcopy(value) if isinstance(value, dict) else {}
 
     def effective(self, redact: bool = True) -> dict[str, Any]:
+        active = self._active()
+        if active is not self:
+            return active.effective(redact=redact)
         data = copy.deepcopy(self._data)
         if redact:
             data = _mask_secrets(data)
         return {"config": data, "sources": self._sources, "config_dir": str(self.config_dir)}
 
     def resolve_path(self, value: str | Path) -> Path:
+        active = self._active()
+        if active is not self:
+            return active.resolve_path(value)
         p = Path(value)
         if not p.is_absolute():
             p = repo_root() / p
@@ -247,6 +327,9 @@ class ConfigManager:
 
     def update_preferences(self, patch: dict[str, Any]) -> dict[str, Any]:
         """Validate and persist only the small, safe online-configurable surface."""
+        active = self._active()
+        if active is not self:
+            return active.update_preferences(patch)
         allowed = {
             "runtime": {"demo_pacing_ms": int, "max_inline_payload_chars": int, "max_concurrent_runs": int},
             "ui": {"theme": str, "reduce_motion": bool},

@@ -1,6 +1,6 @@
-# Nexus — Connector Recipes (HTTP tools)
+# Crewvane — Connector Recipes (HTTP tools)
 
-Nexus does not ship vendor SDKs for issue trackers. GitHub and Jira are
+Crewvane does not ship vendor SDKs for issue trackers. GitHub and Jira are
 connected through the same allowlisted `http` tool runtime used by Agents and
 Workflow `tool` nodes. A recipe is an ordinary Tool definition; no Python
 plugin or restart is required.
@@ -126,7 +126,7 @@ In a Workflow, call it from a `tool` node:
   "tool": "github-create-issue",
   "config": {
     "arguments": {
-      "json": { "title": "Investigate checkout timeout", "body": "Raised by the Nexus workflow." }
+      "json": { "title": "Investigate checkout timeout", "body": "Raised by the Crewvane workflow." }
     }
   }
 }
@@ -201,6 +201,6 @@ Common failures:
 | `Domain is not in the HTTP allowlist` | Add the exact hostname to `safety.allowed_http_domains` and restart. |
 | `tool_secret_missing` | Export the referenced variable in the process environment or `.env`, then restart. |
 | Run stays `WAITING_APPROVAL` | A write/side-effecting tool is waiting for an approval decision. |
-| HTTP 4xx/5xx from the provider | Nexus reports `tool_execution_failed` with the upstream status; check the token scopes and payload shape. |
+| HTTP 4xx/5xx from the provider | Crewvane reports `tool_execution_failed` with the upstream status; check the token scopes and payload shape. |
 | `HTTP request failed` | Check DNS, TLS and that the host is reachable from the API process; redirects are intentionally not followed. |
 

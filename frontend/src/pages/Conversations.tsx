@@ -770,7 +770,7 @@ function ConversationChat({ conversationId, initial, onBack, onListChanged, onDe
                 </span>
                 <div className="chat-msg-body">
                   <div className="chat-msg-meta">
-                    <strong>{display.consult ? 'Nexus Consultant' : 'Nexus'}</strong>
+                    <strong>{display.consult ? 'Crewvane Consultant' : 'Crewvane'}</strong>
                   </div>
                   <div className="chat-bubble chat-typing">
                     <span className="chat-typing-dots" aria-hidden="true">
@@ -868,7 +868,7 @@ function ChatMessage({
   const blueprint = isUser ? null : blueprintFromMessage(message);
   const run = message.run_id ? recentRuns[message.run_id] : undefined;
   const content = message.content ?? '';
-  const author = message.author_name || (display.consult ? 'Nexus Consultant' : 'Nexus');
+  const author = message.author_name || (display.consult ? 'Crewvane Consultant' : 'Crewvane');
   const isConsultant = Boolean(display.consult || (message.content_type === 'blueprint' && blueprint));
 
   return (

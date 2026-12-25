@@ -157,6 +157,9 @@ class WorkflowEngine:
                         add("error", f"Agent '{slug}' does not exist", nid)
                     elif not getattr(agent, "enabled", True):
                         add("error", f"Agent '{slug}' is disabled", nid)
+                    elif self.platform.agent_engine == "copilot":
+                        for message in self.platform.copilot_engine.validate_agent(agent, cfg):
+                            add("error", message, nid)
             if ntype == "tool":
                 slug = node.get("tool")
                 if not slug:
@@ -580,7 +583,7 @@ class WorkflowEngine:
             prompt = str(cfg.get("prompt") or cfg.get("message") or f"Approve step: {name}")
             step = await self.rm.start_step(
                 run.id, name=name, step_type="approval", node_id=nid,
-                actor=Actor(type="system", name="Nexus approval gate"),
+                actor=Actor(type="system", name="Crewvane approval gate"),
                 input={"prompt": prompt, "details": cfg.get("details") or {}},
             )
             approved = await self.rm.request_approval(
@@ -691,6 +694,11 @@ class WorkflowEngine:
             result = await self.platform.agent_executor.run_agent(
                 run.id, agent, task_text, context,
                 phase="workflow", node_id=nid, step_name=name,
+                engine_overrides={
+                    "copilot_model": cfg.get("copilot_model"),
+                    "copilot_reasoning_effort": cfg.get("copilot_reasoning_effort"),
+                    "copilot_context_tier": cfg.get("copilot_context_tier"),
+                },
             )
             text = result["text"]
             base_output = {"text": text, "usage": result.get("usage") or {}, "model_calls": result.get("model_calls"),

@@ -9,6 +9,7 @@ import uuid
 from collections.abc import Awaitable, Callable
 from typing import Any
 
+from app.core.tenancy import GENERAL_SCOPE, Scope, use_scope
 from app.runtime.job_queue import JobQueue, QueueJob
 
 logger = logging.getLogger("nexus.queue.worker")
@@ -130,14 +131,17 @@ class QueueWorker:
 
     async def _run_job(self, job: QueueJob) -> None:
         hb_task = asyncio.create_task(self._heartbeat_loop(job), name=f"nexus-heartbeat-{job.id}")
+        run = self.platform.runs.get(job.run_id) if job.run_id else None
+        scope = Scope(getattr(run, "tenant_id", GENERAL_SCOPE), getattr(run, "app_id", GENERAL_SCOPE)) if run else None
         try:
-            if self.handler is not None:
-                await self.handler(job)
-            else:
-                runner = getattr(self.platform.run_manager, "execute_queued", None)
-                if runner is None:
-                    raise RuntimeError("RunManager.execute_queued is unavailable")
-                await runner(job.run_id)
+            with use_scope(None if scope is None or scope.is_general else scope):
+                if self.handler is not None:
+                    await self.handler(job)
+                else:
+                    runner = getattr(self.platform.run_manager, "execute_queued", None)
+                    if runner is None:
+                        raise RuntimeError("RunManager.execute_queued is unavailable")
+                    await runner(job.run_id)
             if job.id in self._lease_lost:
                 return
             completed = await self.queue.complete(job.id, self.worker_id)

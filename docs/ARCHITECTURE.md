@@ -1,8 +1,8 @@
-# Nexus — Architecture
+# Crewvane — Architecture
 
-> Local-first AI Virtual Team OS · Phase 2A–2E integrated · modular monolith
+> Local-first AI Virtual Team OS · Phase 2A–2E and Phase 3 tenant/App scope integrated · modular monolith
 
-Nexus turns reusable definitions (Agents, Skills, Tools, Workflows, HIVEs and
+Crewvane turns reusable definitions (Agents, Skills, Tools, Workflows, HIVEs and
 Schedules) into observable, steerable runs. Workflow and HIVE are two
 orchestration paradigms on **one** runtime: one registry, one event stream, one
 trace model, one artifact store and one Control Room.
@@ -26,7 +26,7 @@ FastAPI application (modular monolith)
   Runtime options             direct asyncio tasks · durable queue (SQLite/PostgreSQL/Redis) · nexus worker
         │
         ▼
-configs/*.yaml · workspace/{agents,skills,tools,workflows,hives,templates,schedules,artifacts}
+configs/*.yaml · workspace/{agents,skills,tools,workflows,hives,templates,schedules,artifacts,tenants/<tenant>/apps/<app>/…}
 ```
 
 By default the backend is a single process. Long-running work is handled by
@@ -62,12 +62,18 @@ non-resumable unfinished runs fail closed.
 6. **Honest UI.** Every animation is driven by a server event or snapshot,
    never fabricated. Disconnected sockets are visible. The offline model is
    labelled **Studio Demo Engine**, not presented as a real LLM.
+7. **Scope-bound context.** A tenant (`Workspace`) can own multiple Apps.
+   `X-Tenant-Id` + `X-App-Id` (or WebSocket query fields) select an App scope
+   stored in a `ContextVar`; General needs no headers. Definitions, Runs,
+   conversations, artifacts, schedules, memory, evaluation, MCP/webhook state,
+   checkpoints and preferences resolve through that scope. Queue workers and
+   the scheduler re-enter the persisted scope explicitly.
 
 ## 3. Backend modules
 
 | Module | Responsibility |
 |---|---|
-| `app/core` | configuration, error envelope, logging helpers |
+| `app/core` | configuration, error envelope, logging helpers, tenant/App `Scope` + `app_root` helpers |
 | `app/domain` | Pydantic models for all definitions, runs, steps, events, blueprints |
 | `app/repositories` | filesystem + optional PostgreSQL definitions and Run/event stores, artifact store, conversations, test memory mirrors |
 | `app/runtime` | `RunManager`, `AgentExecutor`, `ToolRuntime`, model router + Studio Demo Engine, `LangGraphWorkflowEngine` (+ legacy `WorkflowEngine` fallback), `DeepAgentsHarness`, HIVE engine + `hive_graph`, `QueueWorker`, SQLite/PostgreSQL/Redis job queues |
@@ -133,9 +139,9 @@ that:
 
 - calls real `deepagents.create_deep_agent` with the profile's system prompt,
   including skills/context assembled by `AgentExecutor`;
-- registers a Nexus-specific harness profile so Deep Agents' built-in
+- registers a Crewvane-specific harness profile so Deep Agents' built-in
   filesystem/task/exec tools are excluded, and bridges only the Agent's
-  allowlisted Nexus tools into `ToolRuntime` (permissions, approvals, retries
+  allowlisted Crewvane tools into `ToolRuntime` (permissions, approvals, retries
   and audit unchanged);
 - wraps the configured model profile in a LangChain `BaseChatModel`: the
   offline Studio Demo Engine uses a deterministic adapter and
@@ -148,10 +154,33 @@ The optional `.[deepagents]` extra is required; a missing dependency produces
 an actionable `deep_agents_unavailable` error instead of silently changing
 harnesses.
 
+### Process-wide agent engine: native or Copilot CLI
+
+`runtime.agent_engine` (startup flag `--agent-engine`, env `AVT_AGENT_ENGINE`)
+selects exactly one engine per process: the built-in `native` runtime or the
+locally installed GitHub Copilot CLI. With `copilot`, `AgentExecutor` bypasses
+its model loop and the `harness` field for every direct Agent, workflow `agent`
+node and HIVE member; it still owns Run lifecycle, the Agent/Model Step pair,
+quality gates, memory and budget accounting (token and premium-request usage).
+
+`CopilotCliEngine` runs `copilot -p … --model … --output-format json
+--no-color --no-auto-update` from the active App root and parses the CLI's JSONL
+event stream (`assistant.message`, `session.usage_checkpoint`, `result`).
+Options resolve in order node override → Agent → `runtime.copilot.default_*`;
+validation rejects missing/invalid models, reasoning efforts or context tiers
+before dispatch. The CLI executes its own tools outside Crewvane ToolRuntime; CLI
+permissions are controlled by `runtime.copilot.allow_all_*`, `no_ask_user` and
+`extra_args`, so the default autonomous mode is an explicit trust decision.
+
+`GET /system/status` reports `agent_engine` (id, label, availability, detected
+CLI version, selectable options/defaults) plus `storage.definitions_backend`
+and `storage.runtime_events_backend`. The sidebar Runtime Deck renders those
+fields live; it is not a hard-coded label.
+
 ### Skill runtime — from playbooks to executable capabilities
 
 Skills follow the Agent Skills package shape (front matter + `SKILL.md`,
-optional `scripts/`, `references/`, `assets/`), but Nexus adds an explicit
+optional `scripts/`, `references/`, `assets/`), but Crewvane adds an explicit
 execution boundary. `SkillRuntime` owns validation, draft/saved test calls,
 inline sandbox execution and the trusted handler registry. `execution.mode`
 is `instructions` (prompt-only), `inline` (Python in a limited subprocess) or
@@ -243,11 +272,20 @@ events and the queue are shared through PostgreSQL, while conversations,
 artifacts, checkpoints, security and integration state remain filesystem
 files (workers need a shared workspace or volume).
 
+Phase 3 scopes the same stores by tenant/App: General keeps the paths above,
+while an App's private tree is `workspace/tenants/<tenant>/apps/<app>/`.
+`ScopedDefinitionStore` overlays App-private definitions on the shared
+General catalog (private wins by slug; shared records are read-only from an
+App). Run, conversation, artifact, memory, evaluation, webhook, MCP,
+preference, checkpoint and trace-journal access follows the active scope.
+PostgreSQL migration `003_tenants_apps.sql` adds `tenant_id`/`app_id`
+columns and per-scope uniqueness. See [TENANCY.md](./TENANCY.md).
+
 Control-plane state follows the same filesystem adapter boundary:
-`SecurityService` stores users/workspaces/memberships/token hashes and the
-audit log; `WebhookService` keeps trigger/subscription metadata in a separate
-file from mode-`0600` signing secrets and delivery history; `McpService` keeps
-server transport/config references only. HTTP and MCP Tool definitions live in
+`SecurityService` stores users/workspaces (tenants)/Apps/memberships/token
+hashes and the audit log; `WebhookService` keeps per-App trigger/subscription
+metadata in a separate file from mode-`0600` signing secrets and delivery
+history; `McpService` keeps server transport/config references only. HTTP and MCP Tool definitions live in
 the ordinary definition store and execute through the shared `ToolRuntime`, so
 approval, allowlist, schema, timeout, budget and event accounting do not fork.
 Inbound webhooks and the public health route are the two unauthenticated API
@@ -274,7 +312,7 @@ src/
 The SPA is built to `frontend/dist`; FastAPI serves it from `/` with history
 fallback when present. In development Vite proxies `/api` and `/ws`.
 
-## 10. Current boundaries and later Phase 2 gates
+## 10. Current boundaries and later gates
 
 Phase 2D adds opt-in token auth, users/RBAC/workspaces, signed webhooks,
 MCP client/server and HTTP connector recipes; Phase 2E adds optional PostgreSQL
@@ -283,8 +321,11 @@ stores, durable SQLite/PostgreSQL/Redis queues, lease renewal and a separate
 memory, deterministic evaluation, quality gates and model fallback/cost
 metadata; Phase 2G adds the multi-stage `Dockerfile`, Compose base stack and
 PostgreSQL/Redis overlays, backup/restore runbook and deployment topology
-diagram. Authentication and queueing are opt-in; local first-run still uses
-filesystem storage and direct tasks. Memory and evaluation files remain local
+diagram. Phase 3 adds tenants with multiple Apps, the shared General catalog
+with App-private overrides, scope-aware stores/background work, Tenant/App
+management UI and a PostgreSQL scope migration. Authentication and queueing
+are opt-in; local first-run still uses filesystem storage and direct tasks.
+Memory and evaluation files remain local
 filesystem state in 2F (no PostgreSQL adapter). Still pending: cloud sync, an
 unconstrained shell and a leader-elected scheduler.
 Queue mode keeps in-process pause/cancel/approval coordination coherent through
